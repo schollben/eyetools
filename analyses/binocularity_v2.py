@@ -47,6 +47,8 @@ min_bout = 60            # frames, shortest run of frames counted as running
 pair_window = 12         # frames (100 ms), LE-RE onset separation counted as one saccade
 min_pairs = 20           # minimum paired saccades for a session's saccade measures
 min_amp = 2              # deg, paired saccades smaller than this (mean of both eyes) are not used
+mono_speed = 40          # deg/s, unpaired LE saccade is monocular if the tracked RE stays below this
+head_still = 20          # deg/s, head angular speed at LE onset: below = head still, above = head moving
 min_frames = 500         # minimum frames for a session's frame-based measures
 head_bins = np.array([0, 20, 50, 100, 1000])   # deg/s, head angular speed bins
 min_bin = 50             # minimum frames for a session's value within one head-speed bin
@@ -162,6 +164,10 @@ for group, title in zip(groups, titles):
 # r of the mean of the two z-scored pupils vs vergence in saccade-free stationary frames (stationary limits
 # the locomotion/arousal confound); the corrected version is conservative, since vergence is made of the
 # same x positions that are regressed out.
+# METHODS (mono family): LE saccades (all, from paired_saccades, so LE-anchored) whose RE was tracked
+# throughout LE onset-peak (other_nan False; dropout is not counted as monocular). Monocular = no RE saccade
+# within pair_window AND RE speed < mono_speed throughout. mono_frac = monocular / tracked; mono_still /
+# mono_moving = the same with head angular speed at LE onset < / >= head_still. NaN with < min_pairs.
 # CAVEAT: eye kinematics are 6 Hz low-passed upstream; displacements are usable, saccade timing is coarse
 # (lag quantized at 8.3 ms) and the shape of intra-saccadic vergence transients is filter-limited.
 def partial_r(a, b, c):
@@ -199,6 +205,13 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         row["xtalk"] = (np.polyfit(version, ly, 1)[0] - np.polyfit(version, ry, 1)[0]) / 2 if ok else np.nan
         X = np.c_[version, vertical, np.ones(len(version))]
         row["verg_vert"] = np.linalg.lstsq(X, lx - rx, rcond=None)[0][1] if ok else np.nan
+
+        tracked = ~H.other_nan.astype(bool).to_numpy()
+        mono = ~H.paired.astype(bool).to_numpy() & tracked & (H.other_max_speed.to_numpy(float) < mono_speed)
+        hs = head_signal(R, "speed")[H.LE_onset.to_numpy(int)]
+        for col, sel in (("mono_frac", tracked), ("mono_still", tracked & (hs < head_still)),
+                         ("mono_moving", tracked & (hs >= head_still))):
+            row[col] = mono[sel].mean() if sel.sum() >= min_pairs else np.nan
 
         conj = hz & (np.sign(lx) == np.sign(rx))
         row["conj_frac"] = conj.sum() / max(hz.sum(), 1)
@@ -286,7 +299,8 @@ families = dict(data=["both_pct", "paired_frac", "xtalk", "verg_vert", "eye_rati
                 slow=["r_vel_x", "r_vel_y", "verg_vel", "verg_iqr", "xc_lag"],
                 disconj=["abd_asym", "verg_post"],
                 toy=["r_verg_toy", "slope_verg_toy", "r_verg_toy_v"],
-                pupil=["r_pupil", "r_pupil_c", "pupil_lag", "r_pupil_verg", "r_pupil_verg_c"])
+                pupil=["r_pupil", "r_pupil_c", "pupil_lag", "r_pupil_verg", "r_pupil_verg_c"],
+                mono=["mono_frac", "mono_still", "mono_moving"])
 print(S[["id", "eo", "n_pairs", "n_horiz", "conj_frac", "toy_pct"] + [c for cols in families.values() for c in cols]].round(3).to_string(index=False))
 
 # METHODS: EO trend per ferret: Pearson r of session value vs EO, sessions treated as independent
@@ -309,7 +323,8 @@ for fam, cols in families.items():
         for ax, col in zip(axes[0], cols):
             plot_vs_eo(ax, S, col, color=None)
             d = S.dropna(subset=[col])
-            lo = 0 if col in ("both_pct", "paired_frac", "disconj_x", "lag_sd", "verg_vel", "verg_iqr") else d[col].min()   # y limits on whole tick steps
+            lo = 0 if col in ("both_pct", "paired_frac", "disconj_x", "lag_sd", "verg_vel", "verg_iqr",
+                                  "mono_frac", "mono_still", "mono_moving") else d[col].min()   # y limits on whole tick steps
             step = np.diff(MaxNLocator(5, steps=[1, 2, 5, 10]).tick_values(lo, d[col].max())[:2])[0]
             lo, hi = np.floor(lo / step) * step, np.ceil(d[col].max() / step) * step
             ax.set_yticks(np.linspace(lo, hi, round((hi - lo) / step) + 1))

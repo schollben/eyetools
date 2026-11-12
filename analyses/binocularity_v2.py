@@ -195,7 +195,7 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         lx, rx, ly, ry, version, vertical, lag, on = (a[big] for a in (lx, rx, ly, ry, version, vertical,
                                                                       H.lag_ms[k].to_numpy(), H.LE_onset[k].to_numpy()))
         hz = hz[big]
-        SACC[id(R)] = dict(lx=lx, rx=rx, ly=ly, ry=ry, version=version, vertical=vertical, hz=hz, on=on)
+        SACC[id(R)] = dict(lx=lx, rx=rx, ly=ly, ry=ry, version=version, vertical=vertical, hz=hz, on=on, lag=lag)
         row["n_pairs"], row["n_horiz"] = big.sum(), hz.sum()
         ok, ok_h = big.sum() >= min_pairs, hz.sum() >= min_pairs
         row["r_disp_x"] = pearsonr(lx[hz], rx[hz])[0] if ok_h else np.nan
@@ -387,6 +387,39 @@ sns.despine(fig)
 fig.tight_layout()
 if SAVE_FIGS:
     save_fig(fig, "per-session conjugacy by EO group" + fig_tag)
+
+
+# %% per-saccade distributions (descriptive; stats are per session above)
+# METHODS: paired saccades >= min_amp pooled over each group's sessions (as SACC). gain = log2(|RE| / |LE|)
+# horizontal displacement and disconjugacy = |LE - RE| / mean(|LE|, |RE|), horizontal saccades; onset lag
+# (RE - LE, ms, + = RE later), all saccades, bins centred on the 8.3 ms frame steps. Disconjugacy = 2 exactly
+# when the eyes move in opposite directions (the 1 - conj_frac saccades), hence the last-bin spike.
+dist_specs = (("gain", "log2(|RE| / |LE|) horizontal", np.arange(-2, 2.01, 0.1)),
+              ("lag", "onset lag RE - LE (ms)", (np.arange(-pair_window, pair_window + 2) - 0.5) * 1000 / FS),
+              ("disconj", "disconjugacy |LE - RE| / amp", np.arange(0, 2.01, 0.05)))
+fig, axes = plt.subplots(1, len(dist_specs), figsize=(2.6 * len(dist_specs), 2.2))
+for group, title, c in zip(groups, titles, GROUP_COLORS):
+    if not group:
+        continue
+    lx = np.concatenate([SACC[id(R)]["lx"] for R in group])
+    rx = np.concatenate([SACC[id(R)]["rx"] for R in group])
+    hz = np.concatenate([SACC[id(R)]["hz"] for R in group])
+    vals = dict(gain=np.log2(np.abs(rx[hz]) / np.abs(lx[hz])),
+                lag=np.concatenate([SACC[id(R)]["lag"] for R in group]),
+                disconj=np.abs(lx - rx)[hz] / ((np.abs(lx) + np.abs(rx)) / 2)[hz])
+    for ax, (key, lab, bins) in zip(axes, dist_specs):
+        v = vals[key][np.isfinite(vals[key])]
+        ax.hist(v, bins=bins, density=True, histtype="step", color=c, lw=1, label=f"{title} (n={len(v)})")
+        ax.set_xlabel(lab)
+        print(f"{title:8s} {key:8s} median={np.median(v):+.3f}  n={len(v)} saccades")
+for ax in axes:
+    ax.axvline(0, color="0.8", lw=0.5)
+    ax.set_ylabel("density")
+    ax.legend(fontsize=4)
+sns.despine(fig)
+fig.tight_layout()
+if SAVE_FIGS:
+    save_fig(fig, "per-saccade conjugacy distributions" + fig_tag)
 
 
 # %% example scatters: LE vs RE saccade displacement (illustration; stats are per session above)

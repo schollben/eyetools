@@ -422,13 +422,68 @@ if SAVE_FIGS:
     save_fig(fig, "per-saccade conjugacy distributions" + fig_tag)
 
 
-# %% example scatters: LE vs RE saccade displacement (illustration; stats are per session above)
-# Points = paired saccades pooled over the group's sessions. Top: horizontal saccades, horizontal
-# displacement. Bottom: all saccades, vertical displacement with the horizontal version regressed out per
-# session and eye (the partial r of r_disp_y). Grey line = unity.
-fig, axes = plt.subplots(2, len(groups), figsize=(2.6 * len(groups), 5), squeeze=False)
+# %% basic LE vs RE density (frames)
+# METHODS: binocular frames (BOTH) pooled over each group's sessions; log10 fraction of frames per 2D bin
+# (bins with >= 3 frames), contours as vor_v2. Positions are minus each eye's session median (absolute
+# registration is uncalibrated). Horizontal position r ~ 0 is expected from pitch-driven vergence and
+# per-session offsets, so saccade position is shown as displacement in the next cell. Saccade frames = onset
+# to peak of any LE or RE saccade (no padding); saccade-free = FREE, split by locomotor state (STAT / RUN).
+# Title r = median [min, max] of per-session Pearson r (sessions with >= min_frames frames).
+dens_lvls = np.arange(-5, -0.9, 0.5)   # log10 fraction of frames, contour levels
+frame_rows = (("x", "all", "horizontal position re median (deg)", np.arange(-30, 31, 1)),
+              ("y", "all", "vertical position re median (deg)", np.arange(-20, 21, 1)),
+              ("vx", "saccade", "horizontal velocity, saccades (deg/s)", np.arange(-400, 401, 10)),
+              ("vx", "stationary", "horizontal velocity, saccade-free stationary (deg/s)", np.arange(-100, 101, 4)),
+              ("vx", "running", "horizontal velocity, saccade-free running (deg/s)", np.arange(-100, 101, 4)))
+fig, axes = plt.subplots(len(frame_rows), len(groups), figsize=(2.6 * len(groups), 2.4 * len(frame_rows)),
+                         squeeze=False, layout="constrained")
+for i, (key, sub, lab, edges) in enumerate(frame_rows):
+    for j, (group, title) in enumerate(zip(groups, titles)):
+        xs, ys, rs = [], [], []
+        for R in group:
+            m = BOTH[id(R)].copy()
+            if sub == "saccade":
+                m &= ~non_saccade_mask(R, pad_pre=0, pad_post=0)
+            elif sub != "all":
+                m &= FREE[id(R)] & (STAT if sub == "stationary" else RUN)[id(R)]
+            if m.sum() < min_frames:
+                continue
+            l, r = eye_signal(R, "LE", key, flip_eye)[m], eye_signal(R, "RE", key, flip_eye)[m]
+            if key in ("x", "y"):
+                l, r = l - np.median(l), r - np.median(r)
+            rs.append(pearsonr(l, r)[0])
+            xs.append(l)
+            ys.append(r)
+        ax = axes[i, j]
+        if not rs:
+            ax.axis("off")
+            continue
+        x, y = np.concatenate(xs), np.concatenate(ys)
+        H = np.histogram2d(x, y, bins=(edges, edges))[0].T
+        c = (edges[:-1] + edges[1:]) / 2
+        cs = ax.contourf(c, c, np.log10(np.where(H >= 3, H / H.sum(), np.nan)), levels=dens_lvls, extend="both",
+                         cmap="Greens")
+        ax.axline((0, 0), slope=1, color="0.5", lw=0.5)
+        ax.set_aspect("equal")
+        ax.set_title(f"{title}  r={np.median(rs):.2f} [{np.min(rs):.2f}, {np.max(rs):.2f}]\n"
+                     f"{len(rs)} sessions, {len(x)} frames", fontsize=5)
+        ax.set_xlabel(f"LE {lab}", fontsize=5)
+        ax.set_ylabel("RE", fontsize=5)
+        print(f"{title:8s} {key:2s} {sub:10s} per-session r median={np.median(rs):+.3f} "
+              f"[{np.min(rs):+.2f}, {np.max(rs):+.2f}]  sessions={len(rs)}  frames={len(x)}")
+fig.colorbar(cs, ax=axes, shrink=0.2, label="log10 fraction of frames")
+if SAVE_FIGS:
+    save_fig(fig, "binocular frame density" + fig_tag)
+
+
+# %% LE vs RE per saccade (illustration; stats are per session above)
+# Density of paired saccades pooled over the group's sessions (log10 fraction per bin, as the frame cell).
+# Row 1: horizontal saccades, horizontal displacement. Row 2: all saccades, vertical displacement with the
+# horizontal version regressed out per session and eye (the partial r of r_disp_y). Row 3: peak velocity
+# (unsigned, deg/s) of paired saccades with mean 2D amplitude >= min_amp; title r = median per-session r.
+fig, axes = plt.subplots(3, len(groups), figsize=(2.6 * len(groups), 7.2), squeeze=False, layout="constrained")
 for j, (group, title) in enumerate(zip(groups, titles)):
-    xs, ys, xv, yv = [], [], [], []
+    xs, ys, xv, yv, xp, yp, rp = [], [], [], [], [], [], []
     for R in group:
         d = SACC[id(R)]
         xs.append(d["lx"][d["hz"]])
@@ -436,17 +491,31 @@ for j, (group, title) in enumerate(zip(groups, titles)):
         if len(d["version"]) >= min_pairs:
             xv.append(d["ly"] - np.polyval(np.polyfit(d["version"], d["ly"], 1), d["version"]))
             yv.append(d["ry"] - np.polyval(np.polyfit(d["version"], d["ry"], 1), d["version"]))
-    for ax, x, y, col, lim, lab in ((axes[0, j], xs, ys, "r_disp_x", 30, "horizontal"),
-                                    (axes[1, j], xv, yv, "r_disp_y", 15, "vertical, version removed")):
-        ax.scatter(np.concatenate(x), np.concatenate(y), s=1, alpha=0.1, color=EYE_COLOR, lw=0, rasterized=True)
-        ax.axline((0, 0), slope=1, color="0.7", lw=0.5)
-        ax.set_xlim(-lim, lim)
-        ax.set_ylim(-lim, lim)
-        ax.set_title(f"{title}  {col} median={S[col][S.group == title].median():.2f}\n{group_stat[col]}", fontsize=6)
-        ax.set_xlabel(f"LE {lab} (deg)")
-        ax.set_ylabel(f"RE {lab} (deg)")
-sns.despine(fig)
-fig.tight_layout()
+        P = PH[id(R)]
+        k = (P.paired.astype(bool) & np.isfinite(P.LE_pkv.astype(float)) & np.isfinite(P.RE_pkv.astype(float))
+             & ((P.LE_amp + P.RE_amp) / 2 >= min_amp)).to_numpy()
+        xp.append(P.LE_pkv.to_numpy(float)[k])
+        yp.append(P.RE_pkv.to_numpy(float)[k])
+        if k.sum() >= min_pairs:
+            rp.append(pearsonr(xp[-1], yp[-1])[0])
+    rows = ((xs, ys, f"r_disp_x median={S.r_disp_x[S.group == title].median():.2f}\n{group_stat['r_disp_x']}",
+             "horizontal displacement (deg)", np.arange(-30, 31, 2)),
+            (xv, yv, f"r_disp_y median={S.r_disp_y[S.group == title].median():.2f}\n{group_stat['r_disp_y']}",
+             "vertical, version removed (deg)", np.arange(-15, 16, 1)),
+            (xp, yp, f"peak velocity r median={np.median(rp):.2f} ({len(rp)} sessions)",
+             "peak velocity (deg/s)", np.arange(0, 601, 25)))
+    for i, (x, y, ttl, lab, edges) in enumerate(rows):
+        ax = axes[i, j]
+        H = np.histogram2d(np.concatenate(x), np.concatenate(y), bins=(edges, edges))[0].T
+        c = (edges[:-1] + edges[1:]) / 2
+        cs = ax.contourf(c, c, np.log10(np.where(H >= 3, H / H.sum(), np.nan)), levels=dens_lvls, extend="both",
+                         cmap="Greens")
+        ax.axline((0, 0), slope=1, color="0.5", lw=0.5)
+        ax.set_aspect("equal")
+        ax.set_title(f"{title}  {ttl}", fontsize=5)
+        ax.set_xlabel(f"LE {lab}", fontsize=5)
+        ax.set_ylabel(f"RE {lab}", fontsize=5)
+fig.colorbar(cs, ax=axes, shrink=0.2, label="log10 fraction of saccades")
 if SAVE_FIGS:
     save_fig(fig, "binocular saccade displacement scatter" + fig_tag)
 

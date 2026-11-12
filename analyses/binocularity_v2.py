@@ -29,6 +29,7 @@ with open("./analyses/results.pkl", "rb") as f:
 # SETTINGS
 SAVE_FIGS = False
 min_both = 0.8            # fraction of frames with both eyes tracked; sessions below are dropped
+scatter_loco = "all"      # LE vs RE density cells: "all" | "stationary" | "running" (frames; saccades by start frame)
 compare_delayed = False   # True: normal EO 8-20 vs. all delayed sessions
 fig_tag = " delayed" if compare_delayed else ""   # appended to saved figure names
 
@@ -430,6 +431,7 @@ if SAVE_FIGS:
 # r ~ 0 is expected from pitch-driven vergence and per-session offsets. Raw vertical carries the mirror H-V
 # cross-talk (see the per-session cell). Density = log10 fraction of frames per 2D bin (bins with >= 3
 # frames), contours as vor_v2. Title r = median [min, max] of per-session Pearson r (>= min_frames frames).
+# scatter_loco (settings) restricts frames to stationary / running (STAT / RUN) in this cell and the next.
 dens_lvls = np.arange(-5, -0.9, 0.5)   # log10 fraction, contour levels
 frame_subsets = ("all frames", "saccade frames", "saccade-free frames")
 sig_specs = (("x", "horizontal position re median (deg)", [np.arange(-30, 31, 1)] * 3),
@@ -437,6 +439,8 @@ sig_specs = (("x", "horizontal position re median (deg)", [np.arange(-30, 31, 1)
              ("y", "vertical position re median (deg)", [np.arange(-20, 21, 1)] * 3),
              ("vy", "vertical velocity (deg/s)", [np.arange(-300, 301, 10)] * 2 + [np.arange(-100, 101, 4)]))
 SACF = {id(R): ~non_saccade_mask(R, pad_pre=0, pad_post=0) for group in groups for R in group}
+LOCO = {id(R): {"all": np.ones(len(R.LE_vx), bool), "stationary": STAT[id(R)], "running": RUN[id(R)]}[scatter_loco]
+        for group in groups for R in group}
 for key, lab, edge_list in sig_specs:
     fig, axes = plt.subplots(len(frame_subsets), len(groups), figsize=(2.6 * len(groups), 7.2), squeeze=False,
                              layout="constrained")
@@ -448,8 +452,8 @@ for key, lab, edge_list in sig_specs:
                 l, r = eye_signal(R, "LE", key, flip_eye), eye_signal(R, "RE", key, flip_eye)
                 if key in ("x", "y"):
                     l, r = l - np.median(l[both]), r - np.median(r[both])
-                m = both & {"all frames": both, "saccade frames": SACF[id(R)],
-                            "saccade-free frames": ~SACF[id(R)]}[sub]
+                m = both & LOCO[id(R)] & {"all frames": both, "saccade frames": SACF[id(R)],
+                                          "saccade-free frames": ~SACF[id(R)]}[sub]
                 if m.sum() >= min_frames:
                     rs.append(pearsonr(l[m], r[m])[0])
                 xs.append(l[m])
@@ -462,7 +466,7 @@ for key, lab, edge_list in sig_specs:
                              extend="both", cmap="Greens")
             ax.axline((0, 0), slope=1, color="0.5", lw=0.5)
             ax.set_aspect("equal")
-            ax.set_title(f"{title}  {sub}  r={np.median(rs):.2f} [{np.min(rs):.2f}, {np.max(rs):.2f}]\n"
+            ax.set_title(f"{title}  {sub}, {scatter_loco}  r={np.median(rs):.2f} [{np.min(rs):.2f}, {np.max(rs):.2f}]\n"
                          f"{len(rs)} sessions, {len(x)} frames", fontsize=5)
             ax.set_xlabel(f"LE {lab}", fontsize=5)
             ax.set_ylabel(f"RE {lab}", fontsize=5)
@@ -470,7 +474,7 @@ for key, lab, edge_list in sig_specs:
                   f"[{np.min(rs):+.2f}, {np.max(rs):+.2f}]  sessions={len(rs)}  frames={len(x)}")
     fig.colorbar(cs, ax=axes, shrink=0.3, label="log10 fraction of frames")
     if SAVE_FIGS:
-        save_fig(fig, f"binocular frame density {key}" + fig_tag)
+        save_fig(fig, f"binocular frame density {key} {scatter_loco}" + fig_tag)
 
 
 # %% LE vs RE per saccade: ALL detected saccades (illustration; stats are per session above)
@@ -518,7 +522,7 @@ for j, (group, title) in enumerate(zip(groups, titles)):
                          pk=np.array([np.nanmax(sig[eye][2][s:e + 1]) if np.isfinite(sig[eye][2][s:e + 1]).any()
                                       else np.nan for s, e in zip(st, en)]))
                for eye in ("LE", "RE")}
-        ok = np.ones(len(st), bool)
+        ok = LOCO[id(R)][st].copy()
         for eye in ("LE", "RE"):
             for k in ("dx", "dy", "pk"):
                 ok &= np.isfinite(val[eye][k])
@@ -538,14 +542,14 @@ for j, (group, title) in enumerate(zip(groups, titles)):
                          cmap="Greens")
         ax.axline((0, 0), slope=1, color="0.5", lw=0.5)
         ax.set_aspect("equal")
-        ax.set_title(f"{title}  r={np.median(rs[k]):.2f} [{np.min(rs[k]):.2f}, {np.max(rs[k]):.2f}]\n"
+        ax.set_title(f"{title}  {scatter_loco}  r={np.median(rs[k]):.2f} [{np.min(rs[k]):.2f}, {np.max(rs[k]):.2f}]\n"
                      f"{len(rs[k])} sessions, {len(x)} saccades", fontsize=5)
         ax.set_xlabel(f"LE {lab}", fontsize=5)
         ax.set_ylabel(f"RE {lab}", fontsize=5)
         print(f"{title:8s} {k:2s} per-session r median={np.median(rs[k]):+.3f}  saccades={len(x)}")
 fig.colorbar(cs, ax=axes, shrink=0.3, label="log10 fraction of saccades")
 if SAVE_FIGS:
-    save_fig(fig, "binocular saccade density all saccades" + fig_tag)
+    save_fig(fig, f"binocular saccade density all saccades {scatter_loco}" + fig_tag)
 
 
 # %% disconjugacy vs saccade amplitude

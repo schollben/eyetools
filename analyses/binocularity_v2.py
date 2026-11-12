@@ -28,6 +28,7 @@ with open("./analyses/results.pkl", "rb") as f:
 
 # SETTINGS
 SAVE_FIGS = False
+min_both = 0.8            # fraction of frames with both eyes tracked; sessions below are dropped
 compare_delayed = False   # True: normal EO 8-20 vs. all delayed sessions
 fig_tag = " delayed" if compare_delayed else ""   # appended to saved figure names
 
@@ -43,7 +44,6 @@ sacc_pad = (12, 20)      # frames excluded before eye-saccade onset / after its 
 nan_margin = 36          # frames excluded around tracking gaps (NaN) of either eye (as vor_v2)
 speed_threshold = 50     # mm/s, running_mask: stationary = not in a running bout
 min_bout = 60            # frames, shortest run of frames counted as running
-min_both = 0.5           # fraction of frames with both eyes tracked; sessions below are dropped
 pair_window = 12         # frames (100 ms), LE-RE onset separation counted as one saccade
 min_pairs = 20           # minimum paired saccades for a session's saccade measures
 min_amp = 2              # deg, paired saccades smaller than this (mean of both eyes) are not used

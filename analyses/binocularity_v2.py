@@ -359,6 +359,36 @@ for fam, cols in families.items():
         print(S.groupby(["group", "id"])[cols].mean().join(S.groupby(["group", "id"]).size().rename("n")).round(3).to_string())
 
 
+# %% per-session conjugacy by EO group (sessions are the unit)
+# Top of each pair: dots = sessions (jittered), marker = mean +- SEM over sessions. Bottom: ECDF of the
+# session values per group. Title = LMM group trend from the per-session cell.
+summary_cols = ["r_disp_x", "disconj_x", "r_disp_y", "lag_sd", "r_vel_x",
+                "r_vel_y", "verg_vel", "mono_frac", "mono_still", "mono_moving"]
+ncol = 5
+rng = np.random.default_rng(0)
+fig, axes = plt.subplots(2 * int(np.ceil(len(summary_cols) / ncol)), ncol, figsize=(2.2 * ncol, 7.5))
+for n, col in enumerate(summary_cols):
+    ax, ax_c = axes[2 * (n // ncol), n % ncol], axes[2 * (n // ncol) + 1, n % ncol]
+    for i, (title, c) in enumerate(zip(titles, GROUP_COLORS)):
+        v = S[col][S.group == title].dropna().to_numpy()
+        if not len(v):
+            continue
+        ax.scatter(i + rng.uniform(-0.15, 0.15, len(v)), v, s=6, color=c, alpha=0.6, lw=0)
+        ax.errorbar(i + 0.3, v.mean(), v.std(ddof=1) / np.sqrt(len(v)), fmt="o", ms=4, capsize=2, color=c)
+        ax_c.step(np.sort(v), np.arange(1, len(v) + 1) / len(v), where="post", color=c, lw=1, label=title)
+    ax.set_xticks(range(len(titles)), titles, fontsize=5)
+    ax.set_xlim(-0.5, len(titles) - 0.2)
+    ax.set_ylabel(col)
+    ax.set_title(group_stat[col], fontsize=5)
+    ax_c.set_xlabel(col)
+    ax_c.set_ylabel("fraction of sessions")
+axes[1, 0].legend(fontsize=4)
+sns.despine(fig)
+fig.tight_layout()
+if SAVE_FIGS:
+    save_fig(fig, "per-session conjugacy by EO group" + fig_tag)
+
+
 # %% example scatters: LE vs RE saccade displacement (illustration; stats are per session above)
 # Points = paired saccades pooled over the group's sessions. Top: horizontal saccades, horizontal
 # displacement. Bottom: all saccades, vertical displacement with the horizontal version regressed out per

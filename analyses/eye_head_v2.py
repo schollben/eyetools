@@ -479,80 +479,70 @@ if SAVE_FIGS:
     save_fig(fig, "eye_head_4D_counter_rotation_in_turns" + fig_tag)
 
 
-# %% Wallace Fig 4D, both lobes — one head velocity vs the saccade and counter-rotation eye velocities
-# The positive eye-velocity lobe (the saccade) comes before the counter-rotation (CR) of 4D. Both are set
-# against ONE head value per saccade, the peak head velocity over the whole span of both lobes. If the saccade
-# matches the head velocity still to come (the head speeds up after it), the head peak falls after the
-# saccade end (head_pk_ms > 0). Same saccades, frame and binning as 4D:
-#   x = peak (positive) head velocity from eye onset to eye saccade end + pscr_win
-#   y, top = peak positive eye velocity from eye onset to eye saccade end (the saccade)
-#   y, bottom = peak negative eye velocity in the pscr_win frames after the saccade end (CR, as in 4D)
-# Eye data are 6 Hz filtered upstream, so every saccade rings into a negative after-lobe: a CR scaling
-# that just follows the saccade's may be filter ringing.
-# METHODS: x, y from the 4A/4C velocity windows (savgol(11, 3), head turns positive); saccade end = extracted
-# peak frame; windows capped at onset + post. head_pk_ms = time of the head peak from saccade end. Black =
-# per-session mean y per head_vel_bins bin (>= min_n saccades), then mean +- SEM across sessions.
-# sacc_vel_slope / cr_vel_slope = per-session OLS slope of each lobe on x (>= min_fit saccades), tested vs
-# EO in the per-session cell. r over pooled saccades is an effect size only.
+# %% Wallace Fig 4D, saccade lobe — peak head velocity vs peak saccadic eye velocity, per group
+# As 4D, with y = the positive eye-velocity lobe (the saccade) that comes before the counter-rotation.
+# x is the same head value as 4D (peak head velocity in the pscr_win frames after the saccade ends), so for
+# the saccade it is the head velocity still to come.
+#   y = peak positive eye velocity from eye onset to eye saccade end
+# Eye data are 6 Hz filtered upstream, so every saccade rings into a negative after-lobe: a 4D scaling
+# that just follows this one may be filter ringing.
+# METHODS: as 4D; y from the 4A/4C eye velocity window (savgol(11, 3), head turns positive), eye onset to the
+# extracted saccade end (peak frame). y limits = 0.5-99.5th percentile of all groups' saccades.
+# sacc_vel_slope / cr_vel_slope = per-session OLS slope of this lobe / the 4D lobe on x (>= min_fit
+# saccades), tested vs EO in the per-session cell.
 
 min_fit = 10      # minimum saccades for a session's eye-vs-head velocity slope
-lobes = {"sacc_vel_slope": ("eye_sacc_vel", "peak saccadic eye velocity (deg/s)"),
-         "cr_vel_slope": ("eye_cr_vel", "peak negative eye velocity (deg/s)")}
-lobe_slope = {}   # id(R) -> per-session slopes, saccade lobe and counter-rotation lobe
+lobe_slope = {}   # id(R) -> per-session slopes: saccade lobe and counter-rotation lobe
 for R in Results:
     e, w = E[id(R)], W[id(R)]
     end = np.clip((e.peak - e.onset).to_numpy(int) + pre, pre, pre + post - 1)
-    stop = np.minimum(end + pscr_win, pre + post - 1)
-    head_pk = [pre + np.argmax(w["head_vel"][i, pre:j + 1]) if np.isfinite(w["head_vel"][i, pre]) else -1
-               for i, j in enumerate(stop)]
-    e["head_win_vel"] = [w["head_vel"][i, k] if k >= 0 else np.nan for i, k in enumerate(head_pk)]
-    e["head_pk_ms"] = [(k - j) / FS * 1000 if k >= 0 else np.nan for k, j in zip(head_pk, end)]
     e["eye_sacc_vel"] = [w["eye_vel"][i, pre:j + 1].max() for i, j in enumerate(end)]
     p = e[e.in_turn & e.clean & e.with_head]
     lobe_slope[id(R)] = {}
-    for name, (yc, _) in lobes.items():
-        d = p.dropna(subset=["head_win_vel", yc])
-        lobe_slope[id(R)][name] = np.polyfit(d.head_win_vel, d[yc], 1)[0] if len(d) >= min_fit else np.nan
+    for name, yc in (("sacc_vel_slope", "eye_sacc_vel"), ("cr_vel_slope", "eye_cr_vel")):
+        d = p.dropna(subset=["head_peak_vel", yc])
+        lobe_slope[id(R)][name] = np.polyfit(d.head_peak_vel, d[yc], 1)[0] if len(d) >= min_fit else np.nan
 
-fig, axes = plt.subplots(2, len(groups), figsize=(2.6 * len(groups), 4.4), squeeze=False,
-                         sharex=True, sharey="row")
-for gi, (group, title, c) in enumerate(zip(groups, titles, GROUP_COLORS)):
-    sel = [E[id(R)][E[id(R)].in_turn & E[id(R)].clean & E[id(R)].with_head] for R in group]
+fig, axes = plt.subplots(1, len(groups), figsize=(2.6 * len(groups), 2.4), squeeze=False,
+                         sharex=True, sharey=True)
+all_y = []
+for ax, group, title, c in zip(axes[0], groups, titles, GROUP_COLORS):
+    xs, ys, bm = [], [], []
+    for R in group:
+        e = E[id(R)]
+        p = e[e.in_turn & e.clean & e.with_head].dropna(subset=["head_peak_vel", "eye_sacc_vel"])
+        x, y = p.head_peak_vel.to_numpy(), p.eye_sacc_vel.to_numpy()
+        xs.append(x)
+        ys.append(y)
+        bm.append([y[(x >= lo) & (x < hi)].mean() if ((x >= lo) & (x < hi)).sum() >= min_n else np.nan
+                   for lo, hi in zip(head_vel_bins[:-1], head_vel_bins[1:])])
+    x, y, bm = np.concatenate(xs), np.concatenate(ys), np.array(bm)
+    all_y.append(y)
+    n = np.isfinite(bm).sum(0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")   # bins with no sessions stay NaN
+        mb, se = np.nanmean(bm, 0), np.nanstd(bm, 0) / np.sqrt(n)
+    ax.scatter(x, y, s=1, alpha=0.2, facecolor="white", edgecolor="k")
+    ax.errorbar(centers, mb, yerr=se, fmt="o-", ms=3, lw=1, capsize=2, color="k")
+
+    r = np.corrcoef(x, y)[0, 1]
     slopes = pd.DataFrame([lobe_slope[id(R)] for R in group])
-    print(f"{title:15s} head peak from saccade end (median): {pd.concat(sel).head_pk_ms.median():.0f} ms")
-    for ri, (name, (yc, ylabel)) in enumerate(lobes.items()):
-        ax = axes[ri, gi]
-        xs, ys, bm = [], [], []
-        for p in sel:
-            p = p.dropna(subset=["head_win_vel", yc])
-            x, y = p.head_win_vel.to_numpy(), p[yc].to_numpy()
-            xs.append(x)
-            ys.append(y)
-            bm.append([y[(x >= lo) & (x < hi)].mean() if ((x >= lo) & (x < hi)).sum() >= min_n else np.nan
-                       for lo, hi in zip(head_vel_bins[:-1], head_vel_bins[1:])])
-        x, y, bm = np.concatenate(xs), np.concatenate(ys), np.array(bm)
-        n = np.isfinite(bm).sum(0)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")   # bins with no sessions stay NaN
-            mb, se = np.nanmean(bm, 0), np.nanstd(bm, 0) / np.sqrt(n)
-        ax.scatter(x, y, s=1, alpha=0.2, facecolor="white", edgecolor="k")
-        ax.errorbar(centers, mb, yerr=se, fmt="o-", ms=3, lw=1, capsize=2, color="k")
+    print(f"{title:15s} n={len(x):5d}  r={r:+.3f}  session slope (median): saccade {slopes.sacc_vel_slope.median():+.3f}"
+          f"  counter-rotation {slopes.cr_vel_slope.median():+.3f}")
 
-        r = np.corrcoef(x, y)[0, 1]
-        print(f"  {name:15s} n={len(x):5d}  r={r:+.3f}  session slope (median) {slopes[name].median():+.3f}")
-        ax.set_title(f"{title}  n={len(x)}  r={r:+.2f}  (in turns)", fontsize=6, color=c)
-        ax.axhline(0, color="0.8", lw=0.5)
-        ax.set_ylabel(ylabel)
-        ax.set_xlim([0, 1000])
-for ax in axes[-1]:
-    ax.set_xlabel("peak head velocity, saccade + 200 ms (deg/s)")
-axes[0, 0].set_ylim(bottom=0)
+    ax.set_title(f"{title}  n={len(x)}  r={r:+.2f}  (in turns)", fontsize=6, color=c)
+    ax.set_xlabel("peak head velocity (deg/s)")
+    ax.axhline(0, color="0.8", lw=0.5)
+    ax.set_ylabel("peak saccadic eye velocity (deg/s)")
+    ax.set_xlim([0, 1000])
+y_lo, y_hi = np.percentile(np.concatenate(all_y), [0.5, 99.5])
+axes[0, 0].set_ylim(min(y_lo, 0), y_hi)
 
 sns.despine(fig)
 fig.tight_layout()
 
 if SAVE_FIGS:
-    save_fig(fig, "eye_head_4D_both_lobes_in_turns" + fig_tag)
+    save_fig(fig, "eye_head_4D_saccade_lobe_in_turns" + fig_tag)
 
 
 
@@ -768,7 +758,7 @@ if SAVE_FIGS:
 # median most-negative eye velocity in the pscr_win frames after the saccade (counter-rotation);
 # pscr_gain = median of mean eye / mean head velocity over that window (head > 30 deg/s), -1 = full
 # compensation. Sessions with < min_n such saccades are NaN. pct_eye_in_turn = % of eye saccades in turns.
-# sacc_vel_slope / cr_vel_slope: see the 4D both-lobes cell.
+# sacc_vel_slope / cr_vel_slope: see the 4D saccade-lobe cell.
 # METHODS: gaze shifts with onset in gaze_state, LE and RE pooled (event tables cell). gaze_rate = shifts /
 # tracked-gaze time in gaze_state (Hz), averaged over eyes (session_rate). gaze_isi = median gap from one
 # shift's position peak to the next onset (ms), NaN-free gaps only (pooled_intervals). gaze_amp / gaze_pkv =

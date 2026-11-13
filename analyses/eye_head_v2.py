@@ -479,6 +479,71 @@ if SAVE_FIGS:
     save_fig(fig, "eye_head_4D_counter_rotation_in_turns" + fig_tag)
 
 
+# %% Wallace Fig 4D, saccade lobe — peak head velocity vs peak saccadic eye velocity, per group
+# The positive eye-velocity lobe (the saccade itself) comes before the counter-rotation of 4D. Does it scale
+# with head velocity the same way? Same saccades, frame and binning as 4D, but measured over the saccade:
+#   x = peak (positive) head velocity from eye onset to eye saccade end
+#   y = peak positive eye velocity from eye onset to eye saccade end
+# Eye data are 6 Hz filtered upstream, so every saccade rings into a negative after-lobe: a 4D scaling
+# that just follows this one may be filter ringing.
+# METHODS: x, y from the 4A/4C velocity windows (savgol(11, 3), head turns positive), eye onset to the
+# extracted saccade end (peak frame). Black = per-session mean y per head_vel_bins bin (>= min_n saccades),
+# then mean +- SEM across sessions. sacc_vel_slope / cr_vel_slope = per-session OLS slope of eye on head
+# velocity for this lobe / for 4D (>= min_fit saccades), tested vs EO in the per-session cell. r over
+# pooled saccades is an effect size only.
+
+min_fit = 10      # minimum saccades for a session's eye-vs-head velocity slope
+lobe_slope = {}   # id(R) -> per-session slopes: saccade lobe and counter-rotation lobe
+for R in Results:
+    e, w = E[id(R)], W[id(R)]
+    end = np.clip((e.peak - e.onset).to_numpy(int) + pre, pre, pre + post - 1)
+    e["head_sacc_vel"] = [w["head_vel"][i, pre:j + 1].max() for i, j in enumerate(end)]
+    e["eye_sacc_vel"] = [w["eye_vel"][i, pre:j + 1].max() for i, j in enumerate(end)]
+    p = e[e.in_turn & e.clean & e.with_head]
+    lobe_slope[id(R)] = {}
+    for name, xc, yc in (("sacc_vel_slope", "head_sacc_vel", "eye_sacc_vel"),
+                         ("cr_vel_slope", "head_peak_vel", "eye_cr_vel")):
+        d = p.dropna(subset=[xc, yc])
+        lobe_slope[id(R)][name] = np.polyfit(d[xc], d[yc], 1)[0] if len(d) >= min_fit else np.nan
+
+fig, axes = plt.subplots(1, len(groups), figsize=(2.6 * len(groups), 2.4), squeeze=False,
+                         sharex=True, sharey=True)
+for ax, group, title, c in zip(axes[0], groups, titles, GROUP_COLORS):
+    xs, ys, bm = [], [], []
+    for R in group:
+        e = E[id(R)]
+        p = e[e.in_turn & e.clean & e.with_head].dropna(subset=["head_sacc_vel", "eye_sacc_vel"])
+        x, y = p.head_sacc_vel.to_numpy(), p.eye_sacc_vel.to_numpy()
+        xs.append(x)
+        ys.append(y)
+        bm.append([y[(x >= lo) & (x < hi)].mean() if ((x >= lo) & (x < hi)).sum() >= min_n else np.nan
+                   for lo, hi in zip(head_vel_bins[:-1], head_vel_bins[1:])])
+    x, y, bm = np.concatenate(xs), np.concatenate(ys), np.array(bm)
+    n = np.isfinite(bm).sum(0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")   # bins with no sessions stay NaN
+        mb, se = np.nanmean(bm, 0), np.nanstd(bm, 0) / np.sqrt(n)
+    ax.scatter(x, y, s=1, alpha=0.2, facecolor="white", edgecolor="k")
+    ax.errorbar(centers, mb, yerr=se, fmt="o-", ms=3, lw=1, capsize=2, color="k")
+
+    r = np.corrcoef(x, y)[0, 1]
+    slopes = pd.DataFrame([lobe_slope[id(R)] for R in group])
+    print(f"{title:15s} n={len(x):5d}  r={r:+.3f}  session slope (median): saccade {slopes.sacc_vel_slope.median():+.3f}"
+          f"  counter-rotation {slopes.cr_vel_slope.median():+.3f}")
+
+    ax.set_title(f"{title}  n={len(x)}  r={r:+.2f}  (in turns)", fontsize=6, color=c)
+    ax.set_xlabel("peak head velocity during saccade (deg/s)")
+    ax.set_ylabel("peak saccadic eye velocity (deg/s)")
+    ax.set_xlim([0, 1000])
+    ax.set_ylim(bottom=0)
+
+sns.despine(fig)
+fig.tight_layout()
+
+if SAVE_FIGS:
+    save_fig(fig, "eye_head_4D_saccade_lobe_in_turns" + fig_tag)
+
+
 
 
 
@@ -692,6 +757,7 @@ if SAVE_FIGS:
 # median most-negative eye velocity in the pscr_win frames after the saccade (counter-rotation);
 # pscr_gain = median of mean eye / mean head velocity over that window (head > 30 deg/s), -1 = full
 # compensation. Sessions with < min_n such saccades are NaN. pct_eye_in_turn = % of eye saccades in turns.
+# sacc_vel_slope / cr_vel_slope: see the 4D saccade-lobe cell.
 # METHODS: gaze shifts with onset in gaze_state, LE and RE pooled (event tables cell). gaze_rate = shifts /
 # tracked-gaze time in gaze_state (Hz), averaged over eyes (session_rate). gaze_isi = median gap from one
 # shift's position peak to the next onset (ms), NaN-free gaps only (pooled_intervals). gaze_amp / gaze_pkv =
@@ -726,7 +792,7 @@ for group_idx, (group, title) in enumerate(zip(groups, titles)):
                                  head_pkv=head_sacc.peak_velocity_deg_s.median(),
                                  pscr_gain=pscr_sacc.pscr_gain.median() if enough_pscr else np.nan,
                                  cr_peak_vel=pscr_sacc.eye_cr_vel.median() if enough_pscr else np.nan,
-                                 pct_eye_in_turn=100 * eye_sacc.in_turn.mean(),
+                                 pct_eye_in_turn=100 * eye_sacc.in_turn.mean(), **lobe_slope[id(R)],
                                  gaze_rate=session_rate(R, "gaze", gaze_state, speed_threshold, min_bout),
                                  gaze_isi=np.median(gaze_isi_ms) if len(gaze_isi_ms) else np.nan,
                                  gaze_amp=gaze_shift.amplitude_deg.median(),
@@ -743,7 +809,7 @@ print(f"sessions with gaze vs head + eye r < 0.8 (kept), gaze_state = {gaze_stat
 print(session_df[(session_df.match_r_LE < 0.8) | (session_df.match_r_RE < 0.8)]
       [["id", "eo", "n_gaze", "match_r_LE", "match_r_RE", "head_contrib"]].round(2).to_string(index=False))
 measure_families = dict(head=["head_rate", "head_amp", "head_pkv"],
-                        pscr=["pscr_gain", "cr_peak_vel", "pct_eye_in_turn"],
+                        pscr=["pscr_gain", "cr_peak_vel", "pct_eye_in_turn", "sacc_vel_slope", "cr_vel_slope"],
                         gaze=["gaze_rate", "gaze_isi", "gaze_amp", "gaze_pkv", "gaze_slope", "gaze_pkv10"],
                         gaze_comp=["head_contrib", "frac_eye_only", "frac_with_eye_sacc"],
                         timing_stat=[m for m in b3_measures if m.endswith("_stat")],

@@ -3,27 +3,30 @@ from .extract_saccades import extract_saccades
 from .ComputeWindowedRate import windowed_rate
 
 def process_session(R, window_in_sec=5,
-                    velocity_threshold_eye=40, velocity_threshold_gaze=40,
-                    velocity_threshold_head=2, min_duration=12, min_inter_event=12):
+                    velocity_threshold_eye=60, 
+                    velocity_threshold_gaze=60,
+                    velocity_threshold_head=1, 
+                    min_duration=8, 
+                    min_inter_event=8):
     
     """Extract saccades, compute windowed rates, and attach NaN-masked
     speed / angVelocities / pupilSizes to R. Returns dfs + rate arrays."""
     
     df_LE = extract_saccades(R, 'eye', eye='LE', velocity_threshold=velocity_threshold_eye,
-                             min_duration=min_duration, min_inter_event=min_inter_event, drop_close=False)
+                             min_duration=min_duration, min_inter_event=min_inter_event, drop_close=True)
     
     df_RE = extract_saccades(R, 'eye', eye='RE', velocity_threshold=velocity_threshold_eye,
-                             min_duration=min_duration, min_inter_event=min_inter_event, drop_close=False)
+                             min_duration=min_duration, min_inter_event=min_inter_event, drop_close=True)
     
     df_head = extract_saccades(R, 'skull', velocity_threshold=velocity_threshold_head,
-                               min_duration=60, max_duration=600,
-                               min_inter_event=60)
+                               min_duration=30, max_duration=600,
+                               min_inter_event=30)
     
     df_LEgaze = extract_saccades(R, 'gaze', eye='LE', velocity_threshold=velocity_threshold_gaze,
-                                 min_duration=min_duration, min_inter_event=min_inter_event, drop_close=False)
+                                 min_duration=min_duration, min_inter_event=min_inter_event, drop_close=True)
     
     df_REgaze = extract_saccades(R, 'gaze', eye='RE', velocity_threshold=velocity_threshold_gaze,
-                                 min_duration=min_duration, min_inter_event=min_inter_event, drop_close=False)
+                                 min_duration=min_duration, min_inter_event=min_inter_event, drop_close=True)
 
     n_frames = len(R.EQframes)
 

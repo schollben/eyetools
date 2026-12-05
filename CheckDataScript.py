@@ -1,15 +1,7 @@
 # NOTE: this is a scratch script to check the data and parameters for saccade detection.
 # It is not meant to be run as a whole, but rather to be run in parts to check the data and parameters.
-# must run the main script to load the data before running this script and import functions from the main script
-# PARAMETERS FOR NEW DATA (no 6 Hz LP):
-# eye:  velocity_threshold=130, min_duration=8, min_inter_event=8, drop_close=False
-# gaze: velocity_threshold=150, min_duration=8, min_inter_event=8, drop_close=False
-# head: velocity_threshold=1 (rad/s), min_duration=60, max_duration=600, min_inter_event=60 (unchanged)
- 
- 
- 
+# must run the main script to load the data before running this script and import functions from the main script 
 # Parameters
- 
 # threshold min_duration    other
 # Eye   130 °/s (was 40)    8   min_inter_event 8, drop_close=False
 # Gaze  150 °/s (was 40)    8   min_inter_event 8, drop_close=False
@@ -38,7 +30,8 @@ from data_viewer import launch_viewer
 # %% load new-data sessions (0 = young, 1 = old; both have good LE/RE agreement)
 Results = []
 for s in ('session_2026-03-01_ferret_407_EO1_analyzable_output',
-          'session_2025-07-11_ferret_757_EyeCamera_P43_E15__1_analyzable_output'):
+          'session_2025-07-11_ferret_757_EyeCamera_P43_E15__1_analyzable_output',
+          'session_2026-03-18_ferret_416_P51_E12_analyzable_output'):
     R = load_session_data(s)
     removeBadData(R)
     Results.append(R)
@@ -48,15 +41,15 @@ for s in ('session_2026-03-01_ferret_407_EO1_analyzable_output',
  
 n = 1
 df = extract_saccades(Results[n],
-                      'gaze',
+                      'eye',
                       eye='LE',
-                      velocity_threshold=150,   # 130 for 'eye'
+                      velocity_threshold=60,
                       min_duration=8,
                       min_inter_event=8,
-                      drop_close=False)
+                      drop_close=True)
  
-# y1 = Results[n].LE_x
-y1 = Results[n].LE_gaze_horizontal_deg
+y1 = Results[n].LE_x
+# y1 = Results[n].LE_gaze_horizontal_deg
  
 y2 = np.full(len(y1), np.nan)
 y3 = np.full(len(y1), np.nan)
@@ -79,13 +72,13 @@ fig.add_trace(go.Scatter(x=win , y=y3, mode='markers', marker=dict(color='red', 
  
 # %% check head saccades
  
-n = 0
+n = 2
 df = extract_saccades(Results[n],
                       'skull',
                       velocity_threshold=1,
-                      min_duration=60,
+                      min_duration=30,
                       max_duration=600,
-                      min_inter_event=60)
+                      min_inter_event=30)
  
  
 y1 = np.unwrap(Results[n].yaw)

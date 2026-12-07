@@ -21,6 +21,12 @@ set_style()
 with open("./analyses/results.pkl", "rb") as f:
     Results = pickle.load(f)
 
+exclude_sessions = True              # True: drop EXCLUDE sessions
+EXCLUDE = ((757, 2), (757, 3))       # (id, EO): LE horizontal tracking jitter, RE untracked
+
+if exclude_sessions:
+    Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE]
+
 # %% settings for every plot below
 # The integrator holds the eye at an eccentric position. A LEAKY integrator lets the eye
 # drift back toward center, so drift velocity should be negative when position is positive.

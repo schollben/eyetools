@@ -28,6 +28,11 @@ with open("./analyses/results.pkl", "rb") as f:
 
 # SETTINGS
 SAVE_FIGS = False
+exclude_sessions = True              # True: drop EXCLUDE sessions
+EXCLUDE = ((757, 2), (757, 3))       # (id, EO): LE horizontal tracking jitter, RE untracked
+
+if exclude_sessions:
+    Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE]
 
 # OTHER SETTINGS (same values as eye_head_v2 / vor_v2)
 flip_eye = "LE"          # head frame: eye + = head yaw +

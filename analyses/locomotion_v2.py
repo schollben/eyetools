@@ -33,9 +33,14 @@ with open("./analyses/results.pkl", "rb") as f:
 SAVE_FIGS = False
 compare_delayed = False   # True: normal EO 8-20 vs. all delayed sessions
 fig_tag = " delayed" if compare_delayed else ""   # appended to saved figure names
+exclude_sessions = True              # True: drop EXCLUDE sessions
+EXCLUDE = ((757, 2), (757, 3))       # (id, EO): LE horizontal tracking jitter, RE untracked
+
+if exclude_sessions:
+    Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE]
 
 # OTHER SETTINGS
-EXCLUDE = ((407, 11), (757, 15))   # (id, EO): ~30% head pose-flip artifact frames
+EXCLUDE_HEAD = ((407, 11), (757, 15))   # (id, EO): ~30% head pose-flip artifact frames
 flip_eye = "LE"          # LE horizontal is flipped to match RE, so both eyes can be pooled
 gaze_pad = (12, 20)      # frames excluded before gaze-event onset / after its end (FIX)
 nan_margin = 36          # frames excluded around each eye's tracking gaps (NaN), per eye
@@ -49,7 +54,7 @@ SPEED_EDGES = np.array([0, 25, 50, 100, 150, 200, 250, 300, 400, 500, 600])   # 
 SPEED_CEN = (SPEED_EDGES[:-1] + SPEED_EDGES[1:]) / 2
 STAT_MAX = 300           # mm/s, matched-speed LMMs use bins below this (every group has coverage)
 
-Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE]
+Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE_HEAD]
 if compare_delayed:
     groups, titles = delayed_groups(Results, normal_ids=NORMAL_IDS, delayed_ids=DELAYED_IDS)
     GROUP_COLORS = ["#222222", "#d62728"]

@@ -1,8 +1,8 @@
 # %% pupil v2: pupil size and its fluctuations across EO
 # notes:
-# Pupil = R.{eye}_pupil from utils/load_eye_kinematics (currently the ellipse MAJOR axis), in "mm". The pipeline
-# scales each eye by its median tear-duct-to-outer-corner distance (5.4 mm in every session), so mm = pupil size
-# relative to the eye opening, not absolute size.
+# Pupil = R.{eye}_pupil from utils/load_eye_kinematics: equal-area diameter sqrt(major x minor) of the pupil
+# ellipse, in "mm". The pipeline scales each eye by its median tear-duct-to-outer-corner distance (5.4 mm in every
+# session), so mm = pupil size relative to the eye opening, not absolute size.
 # Steps: 1) measurement, session mean and variability vs EO (this version); 2) arousal vs behavior;
 # 3) running and turning (turns as eye_head_v2).
 #

@@ -18,8 +18,8 @@ def load_eye_kinematics(analyzable_output_dir: Path, eye: str) -> dict:
     df = pd.read_csv(eye_dir / f"{prefix}_kinematics.csv")
 
     pupil_major = df.loc[(df.trajectory == "pupil_axis") & (df.component == "major"), "value"].values
-    # pupil_minor = df.loc[(df.trajectory == "pupil_axis") & (df.component == "minor"), "value"].values
-    pupil_diameter = pupil_major
+    pupil_minor = df.loc[(df.trajectory == "pupil_axis") & (df.component == "minor"), "value"].values
+    pupil_diameter = np.sqrt(pupil_major * pupil_minor)  # equal-area diameter of the pupil ellipse
 
     p = eye[0].upper() + "E"  # "LE" or "RE"
 

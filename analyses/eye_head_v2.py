@@ -64,7 +64,7 @@ min_n = 3                # minimum saccades for a session's per-session PSCR mea
 min_ev = 3               # minimum events for a session to contribute a trace (mean +- SEM across sessions)
 states = ("all", "outside turns", "stationary")   # head saccades split by state at head onset (D)
 gaze_state = "all"       # "all" or "stationary": gaze shifts by state at gaze onset (rate / ISI time too)
-head_still_deg = 2       # |head yaw displacement| below this = eye-only gaze shift
+head_still_deg = 2       # |head yaw, pitch and roll displacement| all below this = eye-only gaze shift
 gaze_amp_bins = [0, 10, 20, 40, 360]   # deg, gaze shift amplitude (unwrapped)
 yaw_jump = 10            # deg/frame: a larger single-frame yaw step is a head-pose flip (event excluded)
 
@@ -101,7 +101,7 @@ for group, title in zip(groups, titles):
 HEAD, STATE, E, W, G = {}, {}, {}, {}, {}
 for R in Results:
     df = R.df_head.copy()
-    yaw, pitch = unwrap_deg(R.yaw), np.asarray(R.pitch, float)
+    yaw, pitch, roll = unwrap_deg(R.yaw), np.asarray(R.pitch, float), unwrap_deg(R.roll)
     on, pk = df["onset"].to_numpy().astype(int), df["peak"].to_numpy().astype(int)
     df["yaw_disp"] = yaw[pk] - yaw[on]
     df["amplitude_deg"] = np.hypot(df["yaw_disp"], pitch[pk] - pitch[on])
@@ -141,7 +141,9 @@ for R in Results:
     g = pd.concat(gaze_rows, ignore_index=True)
     g = g.loc[[not jump[max(o - 5, 0):p + 5].any() for o, p in zip(g.onset, g.peak)]].reset_index(drop=True)
     g["head_contrib"] = g.head_disp / g.gaze_disp   # head share of the shift: 1 = all head, 0 = all eye
-    g["eye_only"] = (g.head_disp.abs() < head_still_deg).where(g.head_disp.notna())
+    on, pk = g.onset.to_numpy(), g.peak.to_numpy()
+    head_3ax = np.abs(np.stack([yaw[pk] - yaw[on], pitch[pk] - pitch[on], roll[pk] - roll[on]]))
+    g["eye_only"] = pd.Series((head_3ax < head_still_deg).all(0)).where(np.isfinite(head_3ax).all(0))
     g["in_turn"] = turn[g.onset.to_numpy()]
     g["stationary"] = STATE[id(R)]["stationary"][g.onset.to_numpy()]
     G[id(R)] = g
@@ -771,7 +773,7 @@ if SAVE_FIGS:
 # peak velocity at 10 deg (sessions with >= min_n shifts). Eye data are 6 Hz filtered upstream, so pkv and
 # slope are less reliable than amplitude, rate and ISI.
 # METHODS: head_contrib = session median of head yaw / horizontal gaze displacement (onset -> peak).
-# frac_eye_only = fraction with |head yaw displacement| < head_still_deg. frac_with_eye_sacc = fraction with
+# frac_eye_only = fraction with |head yaw|, |pitch| and |roll displacement| all < head_still_deg. frac_with_eye_sacc = fraction with
 # an eye-saccade onset (same eye) between gaze onset and peak; the rest are gaze "shifts" without a saccade,
 # e.g. head movement the eye did not compensate.
 # METHODS: match_r_LE / match_r_RE = per-eye Pearson r of gaze displacement vs head + eye displacement (gaze

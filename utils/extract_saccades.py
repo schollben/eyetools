@@ -84,7 +84,7 @@ def _detect(vx, vy, ax, ay, x, y, velocity_threshold, min_duration, max_duration
         if np.any(nan_mask[lo_on:hi_on]) or np.any(nan_mask[lo_pk:hi_pk]):
             continue
 
-        dx = float(x[pos_peak] - x[onset])
+        dx = float((x[pos_peak] - x[onset] + 180) % 360 - 180)
         dy = float(y[pos_peak] - y[onset])
 
         events.append({

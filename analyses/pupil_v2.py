@@ -5,6 +5,25 @@
 # session), so mm = pupil size relative to the eye opening, not absolute size.
 # Steps: 1) measurement, session mean and variability vs EO (this version); 2) arousal vs behavior;
 # 3) running and turning (turns as eye_head_v2).
+# Updates (2026-12-06; scratch exploration with sqrt(major x minor) read from the eye CSVs, normal cohort; results.pkl
+# still holds the major axis until rebuilt):
+# - Absolute size: eye-camera magnification is fixed, so if the eye opening is constant, mm ~ absolute size. Session
+#   medians show no clear EO trend (EO0-3/4-7/8-20: 2.31/2.34/2.28 mm); the between-ferret spread exceeds the change
+#   within ferrets. The neutral pupil is likely constant; session differences may reflect state. The weak LMM decline
+#   (-0.018 mm/day, p=0.014) is LE-driven (RE p=0.17), so it is likely per-eye scale, not pupil.
+# - Dynamics rise with EO, mostly within the first week (EO0-3 vs later): LE-RE shared SD 4.6/5.7/5.9 %, SD of the 1 s
+#   change 3.2/3.8/4.1 %/s, dilation events 7.0/7.7/8.4 per min, event size 6.8/7.4/7.5 %. Slow (20-100 s) plateaus
+#   after week 1; mid and fast (1-20 s) keep rising. Step 1 sd was n.s. with the major axis, significant with sqrt.
+# - Delayed ferrets (EO1-3) resemble normal EO0-3, below normal EO8-20: time since EO, not age? (3 ferrets, untested)
+# Potential additions:
+# - Dynamics measures, in place of range and tau: speed (SD of the 1 s change), dilation events (rate, size; peaks with
+#   prominence >= 3 %), shared band SD from the LE x RE cross-spectrum (slow 20-100 s, mid 5-20 s, fast 1-5 s).
+# - compare_delayed: also compare delayed with EO-matched normal (EO0-3), not only EO8-20.
+# - Behaviour control (step 2): pupil vs running, eye and head movement; dynamics in stationary periods only, since
+#   older animals move more (locomotion dilates; gaze shifts change retinal luminance).
+# - Shared LE-RE measures remove independent eye noise but not common artifacts (squint, lids).
+# - Absolute size without the constant-anatomy assumption: eye_opening_px per eye from the server's
+#   processing_metadata.json; pupil_px = mm x eye_opening_px / 5.4.
 #
 # main init
 # Set your paths in local_config.py (copy local_config.py.example to get started): cd /Users/benjaminscholl/Documents/eyetools/

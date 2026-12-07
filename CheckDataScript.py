@@ -98,3 +98,4 @@ fig = go.Figure()
 fig.add_trace(go.Scatter(x=win , y=y1))
 fig.add_trace(go.Scatter(x=win , y=y2, mode='markers', marker=dict(color='orange', size=6)))
 fig.add_trace(go.Scatter(x=win , y=y3, mode='markers', marker=dict(color='red', size=6)))
+# %%

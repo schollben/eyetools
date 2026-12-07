@@ -1,9 +1,5 @@
 # %% main script to run data loading, cleaning, and saccade extraction for a session
-# notes:
-# Pupil = (major + minor) / 2 of the pupil ellipse (mm, utils/load_eye_kinematics). 
-# Apparent size depends on eye position (foreshortening, ellipse fit)
-# so the pupil is used only with the eye near the camera axis (+/- eye_max).
-# 
+# notes: 
 # THIS SCRIPT IS OVERLY COMPLEX AND MAY REQUIRE REFACTORING
 #
 # main init

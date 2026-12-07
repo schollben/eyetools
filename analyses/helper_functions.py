@@ -8,7 +8,7 @@ from scipy.stats import spearmanr
 
 from utils import non_saccade_mask, load_session_data, process_session, removeBadData, getSesh
 from utils.parse_session_name import parse_session_name
-from utils.config import SAVELOC
+from utils.config import SAVELOC, DATA_DIR
 from utils.eye_velocity import eye_velocity
 
 #hardcoded IDS/parameters
@@ -22,6 +22,12 @@ DELAYED_IDS = (411, 416, 403)
 
 EXTRACT = dict(window_in_sec=5, velocity_threshold_eye=40, velocity_threshold_gaze=40,
                velocity_threshold_head=1, min_duration=8, min_inter_event=8)
+
+# files load_session_data reads; sessions missing any are skipped in load_results
+REQUIRED_FILES = ("skull_kinematics/skull_reference_geometry.json", "skull_kinematics/skull_kinematics.csv",
+                  "eye_data_quality.csv", "left_eye_kinematics/left_eye_kinematics.csv",
+                  "right_eye_kinematics/right_eye_kinematics.csv", "gaze_kinematics/left_gaze_kinematics.csv",
+                  "gaze_kinematics/right_gaze_kinematics.csv", "toy_trajectories_resampled.csv")
 
 
 # one fixed colour per ferret (tab10), same in every figure
@@ -733,6 +739,10 @@ def load_results(ferrets, max_eo=None, **params):
     Results = []
     for session in getSesh.by_ferret(*ferrets):
         if max_eo is not None and parse_session_name(session)["eo"] > max_eo:
+            continue
+        missing = [f for f in REQUIRED_FILES if not (DATA_DIR / session / f).exists()]
+        if missing:
+            print(f"SKIPPED {session}: missing {missing}")
             continue
         R = load_session_data(session)
         removeBadData(R)

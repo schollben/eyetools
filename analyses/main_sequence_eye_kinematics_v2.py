@@ -33,6 +33,11 @@ with open("./analyses/results.pkl", "rb") as f:
 SAVE_FIGS = True
 compare_delayed = True               # True: normal EO 8-20 vs. all delayed sessions
 fig_tag = " delayed" if compare_delayed else ""   # appended to saved figure names
+exclude_sessions = True              # True: drop EXCLUDE sessions
+EXCLUDE = ((757, 2), (757, 3))       # (id, EO): LE horizontal tracking jitter, RE untracked
+
+if exclude_sessions:
+    Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE]
 
 # OTHER SETTINGS 
 min_n = 5                             # minimum number of saccades a session must have before it gets fitted

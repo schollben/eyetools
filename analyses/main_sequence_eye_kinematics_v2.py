@@ -62,7 +62,6 @@ for group, title in zip(groups, titles):
 # METHODS: rate = saccades / tracked-eye time (Hz), averaged over eyes (session_rate). med_isi =
 # median gap from one saccade's position peak to the next onset (ms), NaN-free gaps only. All
 # detected events are kept (extraction drop_close=False); velocity peaks < 8 frames apart merge.
-# METHODS: frac_horiz = fraction of saccades within 45 deg of horizontal (|cos| > |sin| of direction).
 
 rows = []
 for gi, (group, title) in enumerate(zip(groups, titles)):
@@ -72,22 +71,17 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
             continue
         s_, b_ = np.polyfit(x, y, 1)
 
-        df = pd.concat([d for d in (R.df_LE, R.df_RE) if len(d)])
-        th = np.deg2rad(df["direction_deg"].to_numpy(float))
         isi = pooled_intervals([R], "eye")
 
         rows.append(dict(id=R.id, eo=R.eo, group=title, gi=gi, n=len(x), slope=s_, icpt=b_,
                          med_amp=np.median(10 ** x), med_pkv=np.median(10 ** y), pkv10=10 ** (s_ + b_),
                          rate=session_rate(R, "eye"),
-                         med_isi=np.median(isi) if len(isi) else np.nan,
-                         frac_horiz=np.mean(np.abs(np.cos(th)) > np.abs(np.sin(th)))))
+                         med_isi=np.median(isi) if len(isi) else np.nan))
 S = pd.DataFrame(rows)
 families = dict(kinematics=["slope", "med_amp", "med_pkv", "pkv10"],
-                timing=["rate", "med_isi"],
-                direction=["frac_horiz"])
+                timing=["rate", "med_isi"])
 LABELS = dict(slope="main sequence slope", med_amp="median amplitude (deg)", med_pkv="median peak velocity (deg/s)",
-              pkv10="peak velocity at 10° (deg/s)", rate="saccade rate (Hz)", med_isi="median ISI (ms)",
-              frac_horiz="fraction horizontal")
+              pkv10="peak velocity at 10° (deg/s)", rate="saccade rate (Hz)", med_isi="median ISI (ms)")
 
 # METHODS: EO trend per ferret: Pearson r of session value vs EO, sessions treated as independent
 # (ferrets with >= 3 sessions). Reported as the number of ferrets whose r has the sign of the global
@@ -96,7 +90,7 @@ LABELS = dict(slope="main sequence slope", med_amp="median amplitude (deg)", med
 # METHODS: global trend across EO groups: linear mixed model (LMM), measure ~ group index (EO bin
 # 0, 1, 2; or oldest normal = 0, delayed = 1) as a linear fixed effect, random intercept per ferret.
 # β = change per group step. p = likelihood-ratio test against the intercept-only model (both fit
-# by ML), chi2 with 1 df, Holm-corrected within each family of measures (kinematics, timing, direction).
+# by ML), chi2 with 1 df, Holm-corrected within each family of measures (kinematics, timing).
 group_stat = {}
 for fam, cols in families.items():
     print(f"--- {fam}")
@@ -437,35 +431,3 @@ for kind in ("speed",):
 
     if SAVE_FIGS:   # no tight_layout: it shrinks the axes to fit the legends below them
         save_fig(fig, f"saccade-onset {kind}" + fig_tag)
-
-
-# %% saccade direction per group (check that the direction mix is not driving main-sequence changes)
-# Both eyes pooled; the horizontal sign convention may differ between eyes (cf. flip_eye), so read
-# this as horizontal vs vertical only. Test: frac_horiz in the group mixed model, per-session cell.
-
-dir_bins = np.linspace(-np.pi, np.pi, 37)
-
-fig, axes = plt.subplots(1, len(groups), figsize=(2.2 * len(groups), 2.4), subplot_kw=dict(projection="polar"))
-for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
-
-    if not group:
-        continue
-
-    th = np.deg2rad(np.concatenate([np.concatenate([R.df_LE["direction_deg"].to_numpy(float),
-                                                    R.df_RE["direction_deg"].to_numpy(float)]) for R in group]))
-    h, _ = np.histogram(th[np.isfinite(th)], dir_bins)
-    ax.bar(dir_bins[:-1], h / h.sum(), width=np.diff(dir_bins), align="edge", color=GROUP_COLORS[i])
-    ax.set_yticklabels([])
-
-    fh = S.frac_horiz[S.group == title]
-    ax.set_title(f"{title}\nfrac horizontal {fh.mean():.2f} ± {fh.std():.2f}", fontsize=6)
-
-rmax = max(ax.get_ylim()[1] for ax in axes)
-for ax in axes:
-    ax.set_ylim(0, rmax)
-fig.suptitle(f"frac_horiz {group_stat['frac_horiz']}", fontsize=6)
-fig.tight_layout()
-
-if SAVE_FIGS:
-    save_fig(fig, "saccade direction" + fig_tag)
-

@@ -5,7 +5,7 @@ from pathlib import Path
 _EYETOOLS_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_EYETOOLS_ROOT))
 
-import local_config  # type: ignore  # gitignored — copy local_config.py.example and fill in paths
+from setup_check import local_config
 
 DATA_DIR = Path(local_config.EYETOOLS_DATA_DIR)
 SAVELOC  = Path(local_config.SAVELOC) if hasattr(local_config, "SAVELOC") else None

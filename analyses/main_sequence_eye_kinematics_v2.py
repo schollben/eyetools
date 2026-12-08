@@ -4,7 +4,7 @@
 # Set your paths in local_config.py (copy local_config.py.example to get started).
 import sys
 sys.path.insert(0, "")  # ensure cwd is on path so local_config.py is found
-import local_config  # type: ignore
+from setup_check import local_config
 sys.path.insert(0, local_config.EYETOOLS_ROOT)
 from utils import create_subplot_grid
 import pickle

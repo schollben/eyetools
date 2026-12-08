@@ -388,8 +388,9 @@ if SAVE_FIGS:
     save_fig(fig, "inter-saccade intervals" + fig_tag)
 
 
-# %% mean speed around saccade onset (panel per group, line per amplitude bin)
-# METHODS: onset-aligned eye speed (sqrt(vx^2 + vy^2)), shown -50 to +200 ms; saccades whose window
+# %% mean speed / displacement around saccade onset (panel per group, line per amplitude bin)
+# METHODS: onset-aligned eye speed (sqrt(vx^2 + vy^2); shown -50 to +200 ms) and displacement from the
+# onset position (shown -100 to +400 ms); saccades whose window
 # contains NaN are dropped. Traces are averaged within each session first (sessions with >= min_n
 # saccades in the bin; lines need >= min_sess sessions); band = mean ± SEM across sessions.
 # n = total saccades in the line. All saccades are kept: the eye is often already moving before onset
@@ -399,7 +400,7 @@ if SAVE_FIGS:
 t_ms = np.arange(-pre, post) / FS * 1000
 bin_colors = sns.color_palette("viridis", len(amp_bins) - 1)
 
-for kind in ("speed",):
+for kind in ("speed", "displacement"):
 
     fig, axes = create_subplot_grid(len(groups))
     for ax, group, title in zip(axes, groups, titles):
@@ -425,7 +426,7 @@ for kind in ("speed",):
         ax.legend(fontsize=6, loc="upper center", bbox_to_anchor=(0.5, -0.4), frameon=False)
     ymax = max(ax.get_ylim()[1] for ax in axes[:len(groups)])
     for ax in axes[:len(groups)]:
-        ax.set_xlim(-50, 200)
+        ax.set_xlim((-50, 200) if kind == "speed" else (t_ms[0], t_ms[-1]))
         ax.set_ylim(0, ymax)
     sns.despine(fig)
 

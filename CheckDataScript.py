@@ -25,7 +25,6 @@ from utils import load_session_data, removeBadData
 import numpy as np
 import plotly.graph_objects as go
 from data_viewer import launch_viewer
-# launch_viewer(Results[n])
  
 # %% load new-data sessions (0 = young, 1 = old; both have good LE/RE agreement)
 Results = []
@@ -35,7 +34,9 @@ for s in ('session_2026-03-01_ferret_407_EO1_analyzable_output',
     R = load_session_data(s)
     removeBadData(R)
     Results.append(R)
- 
+
+### launch_viewer(Results[n])
+
 # %% CHECK eye saccades or gaze shifts
 # do the threshold parameters make sense for this animal and/or session?
  

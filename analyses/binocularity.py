@@ -22,7 +22,7 @@ with open("./analyses/results.pkl", "rb") as f:
     Results = pickle.load(f)
 
 # SETTINGS
-SAVE_FIGS = True
+SAVE_FIGS = False                    # True: save figures to ./figures/
 compare_delayed = False              # True: normal EO 8-20 vs. all delayed sessions
 fig_tag = " delayed" if compare_delayed else ""   # appended to saved figure names
 exclude_sessions = True              # True: drop EXCLUDE sessions
@@ -33,7 +33,7 @@ if exclude_sessions:
 
 # OTHER SETTINGS
 flip_eye = "RE"          # common conjugate frame (only sets a global sign for LE vs RE)
-peak_only = True         # True: saccade panels use one frame per saccade (its peak), both eyes' events
+peak_only = False         # True: saccade panels use one frame per saccade (its peak), both eyes' events
 max_pts = 20000          # frames drawn per panel (random subset; r uses all frames)
 lims = dict(position=30, velocity=300)   # deg, deg/s: symmetric axis limits
 

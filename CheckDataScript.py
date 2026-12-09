@@ -35,7 +35,8 @@ for s in ('session_2026-03-01_ferret_407_EO1_analyzable_output',
     removeBadData(R)
     Results.append(R)
 
-### launch_viewer(Results[n])
+### use this in interactive terminal: launch_viewer(Results[n])
+
 
 # %% CHECK eye saccades or gaze shifts
 # do the threshold parameters make sense for this animal and/or session?

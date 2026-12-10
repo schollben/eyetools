@@ -4,6 +4,9 @@
 # LOCOMOTION: does gaze-stabilization maturity gate running speed, or does running drive gaze maturation?
 # Speed rises with EO, so comparisons are made at matched speed.
 #
+# NOTE (data quality): 407 EO11 and 757 EO15 have many head-pose flips (978 and 2360 single-frame yaw
+# steps > 10 deg; all other sessions <= 805). They are INCLUDED for now; review before final figures.
+# (402 EO4 is excluded from head analyses: EXCLUDE_HEAD.)
 # Set your paths in local_config.py (copy local_config.py.example to get started): cd /Users/benjaminscholl/Documents/eyetools/
 import sys
 import warnings
@@ -17,9 +20,10 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, DELAYED_IDS, delayed_groups, FS, EO_BINS, AGE_COLORS,
                                        eo_groups, head_signal, eye_signal, running_mask, unwrap_deg,
-                                       set_style, save_fig, plot_vs_eo)
+                                       set_style, save_fig, plot_vs_eo, plot_mean_se)
 from utils.find_arcs import find_arcs
 from scipy.stats import chi2, pearsonr
+from scipy.spatial.transform import Rotation
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 from matplotlib.ticker import MaxNLocator
@@ -40,7 +44,7 @@ if exclude_sessions:
     Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE]
 
 # OTHER SETTINGS
-EXCLUDE_HEAD = ((407, 11), (757, 15))   # (id, EO): ~30% head pose-flip artifact frames
+EXCLUDE_HEAD = ((402, 4),)              # (id, EO): head-pose flips, 3109 single-frame yaw steps > 10 deg
 flip_eye = "LE"          # LE horizontal is flipped to match RE, so both eyes can be pooled
 gaze_pad = (12, 20)      # frames excluded before gaze-event onset / after its end (FIX)
 nan_margin = 36          # frames excluded around each eye's tracking gaps (NaN), per eye
@@ -391,6 +395,153 @@ print(f"gaze velocity, matched speed (< {STAT_MAX} mm/s): age β = {full.params[
       f"p = {chi2.sf(2 * (intr.llf - full.llf), 1):.3g}")
 
 
+# %% 8. eye-saccade timing around head saccades, stationary vs running (moved from eye_head_v2 B.3)
+# When do eye saccades occur relative to a head movement? With-head saccades are the gaze shift; against-head
+# saccades are mostly the returns of back-and-forth chains. The first-saccade lag (lag_ms) is not used:
+# it shortens whenever the saccade rate rises, even at chance.
+# Eye and head are both timed at their peak velocity. Eye data are 6 Hz filtered upstream, which puts the
+# detected eye onsets ~70 ms early (simulated); the velocity-peak frame is not shifted (zero-phase filter).
+# df_head onset is not used either: at that frame the head is often already moving, or starts 0-175 ms later.
+# METHODS: head saccades with 3D amplitude (amp_3d) >= b3_min_amp deg, timed at the frame of peak head velocity
+# about the head saccade's axis (onset -> peak), split by state at head onset (stationary / running, b3_states).
+# Eye saccades of both eyes with eye-in-head rotation onset -> peak >= b3_min_eye deg (3D angle), timed at the
+# frame of peak eye-in-head angular speed (onset -> peak); with-head (per head-eye pair) = eye rotation about
+# that head saccade's axis > 0. Rate = eye saccades per
+# b3_bw bin around the head peak, per head saccade per eye (s^-1). Chance = the same rate with the eye times
+# circularly shifted against the head by random offsets >= 10 s (mean of b3_n_shift shifts, as in
+# eye_head_coupling); excess = rate - chance. Sessions with >= b3_min_head head saccades in that state.
+# with_ms / against_ms = centre of mass of the positive excess in [-300, 300) ms; burst_with / burst_against =
+# excess saccades per head saccade per eye in [-300, 0) / [0, 300) ms. Suffix _stat / _run = state.
+# METHODS: state = STAT / RUN of this script (speed_threshold, min_bout) at head onset.
+# METHODS: 3D head-saccade axis (as eye_head_v2 B): head rotation from yaw-pitch-roll (ZYX, as the pipeline); axis =
+# rotation vector of onset -> peak in the head frame at onset (amp_3d = its angle). Eye-in-head direction = pipeline
+# gaze vector rotated into the head frame. Head saccades with a head-pose flip in [onset - 5, peak + 5] are dropped.
+# METHODS: stationary vs running: LMM measure ~ state (running = 1), random intercept per ferret, sessions
+# with both states, ML fits, LRT chi2 1 df (unadjusted).
+
+b3_min_amp = 20          # deg, 3D head saccade amplitude
+b3_min_eye = 2           # deg, 3D eye-in-head rotation of an eye saccade
+b3_win = (-60, 120)      # frames: -500 to +1000 ms from head peak velocity
+b3_bw = 6                # frames (50 ms) per rate bin
+b3_n_shift = 20          # circular shifts (>= 10 s) of the eye onsets for the chance rate
+b3_min_head = 10         # minimum head saccades for a session's rate (per state)
+b3_states = {"stationary": "stat", "running": "run"}   # state at head onset -> measure suffix
+B3_STATE = {"stationary": STAT, "running": RUN}
+
+HEAD, ROT, EIH, E = {}, {}, {}, {}
+for R in Results:
+    ypr = np.deg2rad(np.c_[R.yaw, R.pitch, R.roll].astype(float))
+    head_ok = np.isfinite(ypr).all(1)
+    head_rot = Rotation.from_euler("ZYX", np.where(head_ok[:, None], ypr, 0))
+    ROT[id(R)] = (head_rot, head_ok)
+    EIH[id(R)] = {}
+    for eye in ("LE", "RE"):
+        h = np.deg2rad(np.asarray(getattr(R, f"{eye}_gaze_horizontal_deg"), float))
+        v = np.deg2rad(np.asarray(getattr(R, f"{eye}_gaze_vertical_deg"), float))
+        g = np.c_[np.cos(v) * np.sin(h), (1 if eye == "LE" else -1) * np.cos(v) * np.cos(h), np.sin(v)]
+        EIH[id(R)][eye] = np.where(head_ok[:, None], head_rot.inv().apply(g), np.nan)
+    df = R.df_head.copy()
+    on, pk = df["onset"].to_numpy().astype(int), df["peak"].to_numpy().astype(int)
+    rv = (head_rot[on].inv() * head_rot[pk]).as_rotvec() if len(df) else np.zeros((0, 3))
+    rv[~(head_ok[on] & head_ok[pk])] = np.nan
+    df["amp_3d"] = np.degrees(np.linalg.norm(rv, axis=1))
+    df[["ax0", "ax1", "ax2"]] = rv / np.linalg.norm(rv, axis=1, keepdims=True)
+    jump = np.abs(np.diff(unwrap_deg(R.yaw))) > yaw_jump
+    HEAD[id(R)] = df.loc[[not jump[max(o - 5, 0):p + 5].any() for o, p in zip(on, pk)]].reset_index(drop=True)
+    E[id(R)] = pd.concat([pd.DataFrame(dict(onset=d["onset"].to_numpy().astype(int), peak=d["peak"].to_numpy().astype(int),
+                                            eye=eye)) for eye, d in (("LE", R.df_LE), ("RE", R.df_RE))], ignore_index=True)
+
+b3_edges = np.arange(b3_win[0], b3_win[1] + 1, b3_bw)
+t_b3 = (b3_edges[:-1] + b3_edges[1:]) / 2 / FS * 1000
+b3_names = ["with_ms", "against_ms", "burst_with", "burst_against"]
+b3_measures = [f"{m}_{tag}" for tag in b3_states.values() for m in b3_names]
+B3 = {}   # id(R) -> excess rate traces (state, "with" / "against") and the session measures
+rng = np.random.default_rng(0)
+for R in Results:
+    H, e = HEAD[id(R)], E[id(R)]
+    rot, ok = ROT[id(R)]
+    H = H[(H.amp_3d >= b3_min_amp) & (H.peak > H.onset)]
+    eih = {eye: EIH[id(R)][eye] for eye in ("LE", "RE")}
+    e_rv = np.array([np.cross(eih[eye][o], eih[eye][p]) for eye, o, p in zip(e.eye, e.onset, e.peak)]).reshape(-1, 3)
+    e_ang = np.array([np.degrees(np.arccos(np.clip(eih[eye][o] @ eih[eye][p], -1, 1)))
+                      for eye, o, p in zip(e.eye, e.onset, e.peak)])
+    keep_e = e_ang >= b3_min_eye   # NaN (untracked) fails
+    e, e_rv = e[keep_e], e_rv[keep_e]
+    if not len(e):
+        continue
+    h_on, h_pk, h_ax = H.onset.to_numpy(int), H.peak.to_numpy(int), H[["ax0", "ax1", "ax2"]].to_numpy(float)
+    h_t = np.array([o + np.nanargmax(np.gradient(np.degrees((rot[o].inv() * rot[o:p + 1]).as_rotvec() @ a)))
+                    for o, p, a in zip(h_on, h_pk, h_ax)], int)
+    ev = {eye: np.r_[np.degrees(np.arccos(np.clip(np.sum(x[1:] * x[:-1], 1), -1, 1))), np.nan] for eye, x in eih.items()}
+    e_t = np.array([o + np.nanargmax(ev[eye][o:p + 1]) if np.isfinite(ev[eye][o:p + 1]).any() else o
+                    for o, p, eye in zip(e.onset.to_numpy(int), e.peak.to_numpy(int), e.eye)], int)
+    n, n_eyes = len(R.LE_vx), e.eye.nunique()
+    B3[id(R)] = {}
+    for state, tag in b3_states.items():
+        k = B3_STATE[state][id(R)][h_on]
+        if k.sum() < b3_min_head:
+            continue
+        e_with = (h_ax[k] @ e_rv.T) > 0   # head x eye: eye rotated about that head saccade's axis, with the head
+
+        def b3_rate(times):
+            lag = times[None, :] - h_t[k][:, None]   # head x eye, frames
+            return {d: np.histogram(lag[e_with == (d == "with")], b3_edges)[0] / k.sum() / n_eyes / (b3_bw / FS)
+                    for d in ("with", "against")}
+
+        real = b3_rate(e_t)
+        chance = [b3_rate((e_t + s) % n) for s in rng.integers(int(10 * FS), n - int(10 * FS), b3_n_shift)]
+        ex = {d: real[d] - np.mean([c[d] for c in chance], axis=0) for d in real}
+
+        def centre(x, lo, hi):
+            w = np.clip(x[(t_b3 >= lo) & (t_b3 < hi)], 0, None)
+            return (t_b3[(t_b3 >= lo) & (t_b3 < hi)] * w).sum() / w.sum() if w.sum() > 0 else np.nan
+
+        B3[id(R)].update({(state, d): ex[d] for d in ex})
+        B3[id(R)].update({f"with_ms_{tag}": centre(ex["with"], -300, 300),
+                          f"against_ms_{tag}": centre(ex["against"], -300, 300),
+                          f"burst_with_{tag}": ex["with"][(t_b3 >= -300) & (t_b3 < 0)].sum() * b3_bw / FS,
+                          f"burst_against_{tag}": ex["against"][(t_b3 >= 0) & (t_b3 < 300)].sum() * b3_bw / FS})
+
+both = pd.DataFrame([dict(id=R.id, running=int(state == "running"), **{m: B3[id(R)][f"{m}_{tag}"] for m in b3_names})
+                     for group in groups for R in group
+                     if all(f"with_ms_{t}" in B3.get(id(R), {}) for t in b3_states.values())
+                     for state, tag in b3_states.items()])
+print(f"B.3 stationary vs running ({len(both) // 2} sessions with both):")
+for m in b3_names:
+    valid = both.dropna(subset=[m])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit1 = smf.mixedlm(f"{m} ~ running", valid, groups=valid["id"]).fit(reml=False)
+        fit0 = smf.mixedlm(f"{m} ~ 1", valid, groups=valid["id"]).fit(reml=False)
+    print(f"  {m:14s} stationary {valid[m][valid.running == 0].mean():7.3g}  running {valid[m][valid.running == 1].mean():7.3g}"
+          f"  p = {chi2.sf(2 * (fit1.llf - fit0.llf), 1):.2g}")
+
+fig, axes = plt.subplots(2, 2, figsize=(5, 3.6), sharex=True, sharey="row")
+for ri, d in enumerate(("with", "against")):
+    for ci, state in enumerate(b3_states):
+        ax = axes[ri, ci]
+        for gi, (group, title) in enumerate(zip(groups, titles)):
+            plot_mean_se(ax, t_b3, np.array([B3[id(R)][(state, d)] for R in group if (state, d) in B3.get(id(R), {})]),
+                         GROUP_COLORS[gi], title, min_n=2)
+        ax.axhline(0, color="0.8", lw=0.5)
+        ax.axvline(0, color="0.8", lw=0.5)
+        ax.set_title(f"{d}-head eye saccades, {state}")
+    axes[ri, 0].set_ylabel("rate above chance\n(/s per eye per head saccade)")
+for ax in axes[1]:
+    ax.set_xlabel("eye peak velocity - head peak velocity (ms)")
+axes[0, 0].legend(fontsize=6, frameon=False)
+sns.despine(fig)
+fig.tight_layout()
+
+if SAVE_FIGS:
+    save_fig(fig, "locomotion eye saccade rate around head saccades" + fig_tag)
+
+for R in (R for group in groups for R in group):
+    session_rows[id(R)].update({m: B3.get(id(R), {}).get(m, np.nan) for m in b3_measures})
+measure_families["timing_stat"] = [m for m in b3_measures if m.endswith("_stat")]
+measure_families["timing_run"] = [m for m in b3_measures if m.endswith("_run")]
+
+
 # %% per-session table + trends vs EO (sessions are the unit; one line per ferret)
 # METHODS: measures per section above. EO trend per ferret: Pearson r of session value vs EO, sessions treated
 # as independent (ferrets with >= 3 sessions). Reported as the number of ferrets whose r has the sign of the
@@ -399,7 +550,8 @@ print(f"gaze velocity, matched speed (< {STAT_MAX} mm/s): age β = {full.params[
 # METHODS: global trend across EO groups: linear mixed model (LMM), measure ~ group index (EO bin 0, 1, 2; or
 # oldest normal = 0, delayed = 1) as a linear fixed effect, random intercept per ferret. β = change per group
 # step. p = likelihood-ratio test against the intercept-only model (both fit by ML), chi2 with 1 df,
-# Holm-corrected within each family of measures (head_rot, speed, policy, rel_speed, gaze_stab).
+# Holm-corrected within each family of measures (head_rot, speed, policy, rel_speed, gaze_stab,
+# timing_stat, timing_run).
 session_df = pd.DataFrame(session_rows.values())
 stats_rows = []
 ncol = max(len(m) for m in measure_families.values())   # same panel size in every family figure

@@ -29,7 +29,7 @@ with open("./analyses/results.pkl", "rb") as f:
 
 # SETTINGS
 SAVE_FIGS = True
-compare_delayed = True               # True: normal EO 8-20 vs. all delayed sessions
+compare_delayed = False               # True: normal EO 8-20 vs. all delayed sessions
 fig_tag = " delayed" if compare_delayed else ""   # appended to saved figure names
 exclude_sessions = True              # True: drop EXCLUDE sessions
 EXCLUDE = ((757, 2), (757, 3))       # (id, EO): LE horizontal tracking jitter, RE untracked
@@ -39,7 +39,7 @@ if exclude_sessions:
 
 # OTHER SETTINGS 
 min_n = 5                             # minimum number of saccades a session must have before it gets fitted
-pre, post = 12, 48                    # frames: -100 to +400 ms from onset (saccade-onset traces)
+pre, post = 12, 49                    # frames: -100 to +400 ms from onset (saccade-onset traces)
 amp_bins = [0, 4, 8, 12, 20, 45]      # amplitude bins (deg) for the saccade-onset traces
 min_sess = 5                          # minimum sessions per amplitude bin for an onset-trace line
 
@@ -138,25 +138,18 @@ for fam, cols in families.items():
 
 # %% density plots: amplitude vs peak velocity (log-log) and amplitude vs onset-to-peak time
 # METHODS: 2D histograms of pooled saccades (both eyes), smoothed with a 1-bin Gaussian
-# (gaussian_filter, sigma 1). Contours enclose 90/75/50/25/10% of the group's saccades. The lower
+# (gaussian_filter, sigma 1). Contours = density relative to the group's peak bin (peak = 1), levels 0.1-1 in steps of 0.1. The lower
 # edge of the velocity distribution is the detection threshold. Black line = group main sequence,
 # the median slope and intercept of the per-session log-log fits. All panels share axes.
 
-fracs = [0.9, 0.75, 0.5, 0.25, 0.1]   # fraction of saccades enclosed by each contour
-band_colors = plt.cm.Greens(np.linspace(0.2, 0.9, len(fracs)))
-
-
-def mass_levels(H):
-    """Density levels whose contours enclose each fraction in fracs (H sums to 1)."""
-    h = np.sort(H.ravel())[::-1]
-    return [h[np.searchsorted(np.cumsum(h), f)] for f in fracs] + [h[0]]
-
-
-def mass_colorbar(fig, ax):
-    sm = plt.cm.ScalarMappable(cmap=plt.matplotlib.colors.ListedColormap(band_colors),
-                               norm=plt.matplotlib.colors.BoundaryNorm(np.arange(len(fracs) + 1), len(fracs)))
-    cb = fig.colorbar(sm, cax=ax.inset_axes([1.05, 0, 0.05, 1]), label="saccades enclosed")
-    cb.set_ticks(np.arange(len(fracs)), labels=[f"{f:.0%}" for f in fracs])
+def density_contours(fig, ax, panels):
+    """Filled contours of density relative to each group's peak bin (peak = 1)."""
+    levels = np.arange(0.1, 1.01, 0.1)
+    levels[-1] = 1 + 1e-9   # include the peak bin itself
+    for ax_, xc_, yc_, H in panels:
+        cs = ax_.contourf(xc_, yc_, H, levels=levels, cmap="Greens")
+    cb = fig.colorbar(cs, cax=ax.inset_axes([1.05, 0, 0.05, 1]), label="relative density (peak = 1)")
+    cb.set_ticks([0.2, 0.4, 0.6, 0.8, 1.0])
 
 
 # shared log-log frame for the amplitude vs velocity figures (here and the per-session fits below)
@@ -181,9 +174,9 @@ def loglog_axes(ax):
 
 
 xy_bins = (np.arange(-0.5, 2.01, 0.05), np.arange(1.0, 3.51, 0.05))   # log10 deg, log10 deg/s
-xc, yc = 10 ** ((xy_bins[0][:-1] + xy_bins[0][1:]) / 2), 10 ** ((xy_bins[1][:-1] + xy_bins[1][1:]) / 2)
 
 fig, axes = create_subplot_grid(len(groups))
+panels = []
 for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
 
     if not group:
@@ -192,8 +185,8 @@ for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
 
     x, y = logamp_logvel(group)
     H = gaussian_filter(np.histogram2d(x, y, bins=xy_bins)[0].T, 1)
-    H /= H.sum()
-    ax.contourf(xc, yc, H, levels=mass_levels(H), colors=band_colors)
+    H /= H.max()
+    panels.append((ax, 10 ** ((xy_bins[0][:-1] + xy_bins[0][1:]) / 2), 10 ** ((xy_bins[1][:-1] + xy_bins[1][1:]) / 2), H))
 
     d = S[S.group == title]
     xl = np.log10(amp_lim)
@@ -202,7 +195,7 @@ for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
     ax.set_title(f"{title}\nslope {d.slope.median():.2f}", color=GROUP_COLORS[i])
     loglog_axes(ax)
 
-mass_colorbar(fig, ax)
+density_contours(fig, ax, panels)
 
 if SAVE_FIGS:
     fig.tight_layout()
@@ -224,6 +217,7 @@ dur_max = np.ceil(np.percentile(d_pool[ok], 99.5) / 50) * 50
 dur_bins = (np.arange(0, amp_max + 1, 1), (np.arange(0, dur_max * FS / 1000 + 2) - 0.5) * 1000 / FS)   # deg; ms
 
 fig, axes = create_subplot_grid(len(groups))
+panels = []
 for i, (ax, group, title, amp, dur_ms) in enumerate(zip(axes, groups, titles, amp_all, dur_all)):
 
     if not group:
@@ -232,15 +226,14 @@ for i, (ax, group, title, amp, dur_ms) in enumerate(zip(axes, groups, titles, am
 
     inds = np.isfinite(amp) & np.isfinite(dur_ms)
     H = gaussian_filter(np.histogram2d(np.abs(amp[inds]), dur_ms[inds], bins=dur_bins)[0].T, 1)
-    H /= H.sum()
-    ax.contourf((dur_bins[0][:-1] + dur_bins[0][1:]) / 2, (dur_bins[1][:-1] + dur_bins[1][1:]) / 2,
-                H, levels=mass_levels(H), colors=band_colors)
+    H /= H.max()
+    panels.append((ax, (dur_bins[0][:-1] + dur_bins[0][1:]) / 2, (dur_bins[1][:-1] + dur_bins[1][1:]) / 2, H))
 
     ax.set_title(title, color=GROUP_COLORS[i])
     ax.axis([0, amp_max, 0, dur_max])
     ax.set_xlabel("amplitude (deg)")
     ax.set_ylabel("onset to peak (ms)")
-mass_colorbar(fig, ax)
+density_contours(fig, ax, panels)
 
 if SAVE_FIGS:
     fig.tight_layout()
@@ -303,6 +296,16 @@ if SAVE_FIGS:
     fig.tight_layout()
     save_fig(fig, "main sequence slopes" + fig_tag)
 
+# same summary for amplitude, ISI, peak velocity, peak velocity at 10 deg
+fig, axes = plt.subplots(1, 4, figsize=(12, 2))
+for ax, col in zip(axes, ["med_amp", "med_isi", "med_pkv", "pkv10"]):
+    session_dots(ax, col)
+sns.despine(fig)
+
+if SAVE_FIGS:
+    fig.tight_layout()
+    save_fig(fig, "session summaries" + fig_tag)
+
 
 # %% marginal amplitude & velocity distributions per EO bin
 
@@ -359,9 +362,32 @@ for name, vals in [("amp", group_amp), ("vel", group_vel)]:
 # METHODS: ISIs are whole frames (8.3 ms at 120 Hz), so session medians fall on 8.3 ms steps.
 # Histogram bins run 50 ms - 5 s, log-spaced, with edges on half frames so no bin splits a frame value.
 
+win_sec, min_tracked = 10, 0.8   # rate windows: non-overlapping 10 s, eye tracked >= 80% of frames
+# NOTE: window rates are shown as a distribution only; per-session/group plots keep S.rate (session median of
+# window rates ~ S.rate). Possible new per-session measure: within-session rate variability (SD or CV over windows).
+
+
+def window_rates(group):
+    """Saccade rate (Hz) in non-overlapping windows, per eye, pooled over sessions.
+    Rate = onsets on tracked frames / tracked time in the window."""
+    out, w = [], int(win_sec * FS)
+    for R in group:
+        for eye, df in zip(("LE", "RE"), (R.df_LE, R.df_RE)):
+            tracked = np.isfinite(np.asarray(getattr(R, f"{eye}_x"), float))
+            ons = np.zeros(len(tracked), bool)
+            ons[df["onset"].to_numpy().astype(int)] = True
+            ons &= tracked
+            for k in range(0, len(tracked) - w + 1, w):
+                n_tr = tracked[k:k + w].sum()
+                if n_tr >= min_tracked * w:
+                    out.append(ons[k:k + w].sum() / (n_tr / FS))
+    return np.array(out)
+
+
 isi_bins = (np.unique(np.round(np.logspace(np.log10(50), np.log10(5000), 20) * FS / 1000)) - 0.5) * 1000 / FS
 
-fig, (ax, ax_r) = plt.subplots(1, 2, figsize=(6, 2))
+fig, (ax, ax_w, ax_r) = plt.subplots(1, 3, figsize=(9, 2))
+rate_bins = np.arange(0, 8.01, 0.5)
 for i, (group, title) in enumerate(zip(groups, titles)):
 
     if not group:
@@ -370,6 +396,10 @@ for i, (group, title) in enumerate(zip(groups, titles)):
     isi = pooled_intervals(group, "eye")
     sns.histplot(ax=ax, x=isi, bins=isi_bins, element="step", fill=False, stat="probability",
                  color=GROUP_COLORS[i], label=title)
+    wr = window_rates(group)
+    sns.histplot(ax=ax_w, x=wr, bins=rate_bins, element="step", fill=False, stat="probability",
+                 color=GROUP_COLORS[i])
+    print(f"{title:16s} window rate median {np.median(wr):.2f} Hz, n={len(wr)} windows")
 
     m = S.med_isi[S.group == title]
     rt = S.rate[S.group == title]
@@ -380,6 +410,7 @@ ax.set_xscale("log")
 ax.set_xlabel("inter-saccade interval (ms)")
 ax.set_title(f"session medians\n{group_stat['med_isi']}", fontsize=6)
 ax.legend(fontsize=6)
+ax_w.set_xlabel(f"saccade rate (Hz, {win_sec} s windows)")
 session_dots(ax_r, "rate")
 sns.despine(fig)
 
@@ -405,6 +436,7 @@ for kind in ("speed", "displacement"):
     fig, axes = create_subplot_grid(len(groups))
     for ax, group, title in zip(axes, groups, titles):
 
+        w = (t_ms >= -50) & (t_ms <= 200) if kind == "speed" else np.ones(len(t_ms), bool)
         for lo, hi, c in zip(amp_bins[:-1], amp_bins[1:], bin_colors):
             sess, n_sacc = [], 0
             for R in group:
@@ -417,8 +449,8 @@ for kind in ("speed", "displacement"):
             arr = np.array(sess)
             m = arr.mean(axis=0)
             se = arr.std(axis=0, ddof=1) / np.sqrt(len(arr))
-            ax.plot(t_ms, m, lw=1, color=c, label=f"{lo}-{hi}° (n={n_sacc})")
-            ax.fill_between(t_ms, m - se, m + se, alpha=0.25, color=c, lw=0)
+            ax.plot(t_ms[w], m[w], lw=1, color=c, label=f"{lo}-{hi}° (n={n_sacc})")
+            ax.fill_between(t_ms[w], (m - se)[w], (m + se)[w], alpha=0.25, color=c, lw=0)
 
         ax.set_title(title)
         ax.set_xlabel("time from onset (ms)")

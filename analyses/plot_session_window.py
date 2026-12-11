@@ -15,8 +15,8 @@ with open("./analyses/results.pkl", "rb") as f:
 
 # SETTINGS
 FERRET_ID = 407
-EO = 14
-T_START = 97.0     # s from session start
+EO = 1
+T_START = 76.0     # s from session start
 DURATION = 8.0    # s
 
 R = next(r for r in Results if r.id == FERRET_ID and r.eo == EO)

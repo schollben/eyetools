@@ -24,7 +24,7 @@ with open("./analyses/results.pkl", "rb") as f:
     Results = pickle.load(f)
 
 # SETTINGS
-SAVE_FIGS = False                     # figures + stats file; off until the EO groups are settled
+SAVE_FIGS = True                     # figures + stats file; off until the EO groups are settled
 eo_bins = EO_BINS                     # EO groups to compare, e.g. [(0, 2), (3, 4), (5, 8), (9, 20)]
 EXCLUDE = ((757, 2), (757, 3))        # (id, EO): LE horizontal tracking jitter, RE untracked
 Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE]
@@ -33,7 +33,7 @@ min_n = 5                             # min saccades per session (fits, bin medi
 min_sess = 5                          # min sessions per amplitude bin for a trace line
 pre, post = 12, 49                    # frames: -100 to +400 ms from onset
 amp_bins = [0, 4, 8, 12, 20, 45]      # amplitude bins (deg) for the onset traces (A, B)
-pkv_bins = [(4, 8), (8, 12), (12, 20)]   # fixed amplitude bins (deg) for peak velocity (D)
+pkv_bin = (8, 12)                     # fixed amplitude range (deg) for peak velocity (D)
 
 groups, titles = eo_groups(Results, pool_by_eo=True, eo_bins=eo_bins, normal_ids=NORMAL_IDS)
 GROUP_COLORS = sns.color_palette("Greys", len(groups) + 1)[1:]   # works for any number of groups
@@ -62,7 +62,7 @@ for group, title in zip(groups, titles):
 # %% per-session table, then per-animal table (sessions of one animal in one group averaged)
 # METHODS: per session: median amplitude, saccade rate (session_rate), median ISI (peak -> next onset,
 # NaN-free gaps), main-sequence OLS slope (log10 pkv on log10 amp), and median peak velocity within
-# each fixed amplitude bin (sessions with >= min_n saccades in the bin). Both eyes pooled.
+# the fixed amplitude range (sessions with >= min_n saccades in the bin). Both eyes pooled.
 rows = []
 for gi, (group, title) in enumerate(zip(groups, titles)):
     for R in group:
@@ -73,22 +73,19 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         row = dict(id=R.id, eo=R.eo, group=title, gi=gi, slope=np.polyfit(x, y, 1)[0],
                    med_amp=np.median(10 ** x), rate=session_rate(R, "eye"),
                    med_isi=np.median(isi) if len(isi) else np.nan)
-        for lo, hi in pkv_bins:
-            v = 10 ** y[(10 ** x >= lo) & (10 ** x < hi)]
-            row[f"pkv_{lo}_{hi}"] = np.median(v) if len(v) >= min_n else np.nan
+        v = 10 ** y[(10 ** x >= pkv_bin[0]) & (10 ** x < pkv_bin[1])]
+        row["pkv"] = np.median(v) if len(v) >= min_n else np.nan
         rows.append(row)
 S = pd.DataFrame(rows)
-pkv_cols = [f"pkv_{lo}_{hi}" for lo, hi in pkv_bins]
 A = S.groupby(["id", "group", "gi"], as_index=False).mean(numeric_only=True).sort_values(["id", "gi"])
 
 LABELS = dict(med_amp="median amplitude (deg)", rate="saccade rate (Hz)", med_isi="median ISI (ms)",
-              slope="main sequence slope",
-              **{f"pkv_{lo}_{hi}": f"peak velocity, {lo}-{hi}° (deg/s)" for lo, hi in pkv_bins})
+              slope="main sequence slope", pkv=f"peak velocity, {pkv_bin[0]}-{pkv_bin[1]}° (deg/s)")
 
 # METHODS: group effect on per-animal values: linear mixed model, measure ~ C(group) with a random
 # intercept per animal; p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
 # Holm-corrected within each family. Linear trend (measure ~ group index) reported alongside.
-families = dict(kinematics=pkv_cols + ["slope"], summaries=["med_amp", "rate", "med_isi"])
+families = dict(kinematics=["pkv", "slope"], summaries=["med_amp", "rate", "med_isi"])
 
 
 def lmm_lr(d, col, fixed):
@@ -117,46 +114,41 @@ for fam, cols in families.items():
         report(f"    {desc}   (mean ± SD over animals)")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
 
-report("\nper-animal values:")
-report(A[["id", "group"] + families["summaries"] + families["kinematics"]].round(3).to_string(index=False))
-
 
 # %% A, B: onset-aligned displacement and speed per amplitude bin, per group
-# METHODS: eye-in-head saccades restricted to head-still onsets (head speed < 50 deg/s), since head
-# turns distort large eye saccades through counter-rotation; gaze shifts (all onsets) shown alongside.
+# METHODS: eye-in-head saccades, all onsets.
 # Traces averaged within session first (>= min_n saccades in the bin), lines need >= min_sess sessions;
 # band = mean ± SEM across sessions. n = total saccades.
 t_ms = np.arange(-pre, post) / FS * 1000
 bin_colors = sns.color_palette("viridis", len(amp_bins) - 1)
 
 for panel, kind in (("A", "displacement"), ("B", "speed")):
-    for signal, condition in (("eye", "head_still"), ("gaze", "all")):
-        w = (t_ms >= -50) & (t_ms <= 200) if kind == "speed" else np.ones(len(t_ms), bool)
-        fig, axes = create_subplot_grid(len(groups))
-        for ax, group, title in zip(axes, groups, titles):
-            for lo, hi, c in zip(amp_bins[:-1], amp_bins[1:], bin_colors):
-                sess, n_sacc = [], 0
-                for R in group:
-                    traces, _ = event_traces(R, signal, kind, lo, hi, "amplitude_deg", condition, pre, post)
-                    if len(traces) >= min_n:
-                        sess.append(np.mean(traces, axis=0))
-                        n_sacc += len(traces)
-                if len(sess) < min_sess:
-                    continue
-                arr = np.array(sess)
-                m, se = arr.mean(axis=0), arr.std(axis=0, ddof=1) / np.sqrt(len(arr))
-                ax.plot(t_ms[w], m[w], lw=1, color=c, label=f"{lo}-{hi}° (n={n_sacc})")
-                ax.fill_between(t_ms[w], (m - se)[w], (m + se)[w], alpha=0.25, color=c, lw=0)
-            ax.set_title(f"{title}\n{signal}" + (", head still" if condition == "head_still" else ""))
-            ax.set_xlabel("time from onset (ms)")
-            ax.set_ylabel("speed (deg/s)" if kind == "speed" else "displacement (deg)")
-            ax.legend(fontsize=6, loc="upper center", bbox_to_anchor=(0.5, -0.4), frameon=False)
-        ymax = max(ax.get_ylim()[1] for ax in axes[:len(groups)])
-        for ax in axes[:len(groups)]:
-            ax.set_xlim((-50, 200) if kind == "speed" else (t_ms[0], t_ms[-1]))
-            ax.set_ylim(0, ymax)
-        sns.despine(fig)
-        save(fig, f"{panel} {kind} {signal}")
+    w = (t_ms >= -50) & (t_ms <= 200) if kind == "speed" else np.ones(len(t_ms), bool)
+    fig, axes = create_subplot_grid(len(groups))
+    for ax, group, title in zip(axes, groups, titles):
+        for lo, hi, c in zip(amp_bins[:-1], amp_bins[1:], bin_colors):
+            sess, n_sacc = [], 0
+            for R in group:
+                traces, _ = event_traces(R, "eye", kind, lo, hi, "amplitude_deg", "all", pre, post)
+                if len(traces) >= min_n:
+                    sess.append(np.mean(traces, axis=0))
+                    n_sacc += len(traces)
+            if len(sess) < min_sess:
+                continue
+            arr = np.array(sess)
+            m, se = arr.mean(axis=0), arr.std(axis=0, ddof=1) / np.sqrt(len(arr))
+            ax.plot(t_ms[w], m[w], lw=1, color=c, label=f"{lo}-{hi}° (n={n_sacc})")
+            ax.fill_between(t_ms[w], (m - se)[w], (m + se)[w], alpha=0.25, color=c, lw=0)
+        ax.set_title(title)
+        ax.set_xlabel("time from onset (ms)")
+        ax.set_ylabel("speed (deg/s)" if kind == "speed" else "displacement (deg)")
+        ax.legend(fontsize=6, loc="upper center", bbox_to_anchor=(0.5, -0.4), frameon=False)
+    ymax = max(ax.get_ylim()[1] for ax in axes[:len(groups)])
+    for ax in axes[:len(groups)]:
+        ax.set_xlim((-50, 200) if kind == "speed" else (t_ms[0], t_ms[-1]))
+        ax.set_ylim(0, ymax)
+    sns.despine(fig)
+    save(fig, f"{panel} {kind}")
 
 
 # %% C: main-sequence density (log-log), per group; title = median per-session slope
@@ -199,23 +191,13 @@ def animal_lines(ax, col):
     ax.set_ylabel(LABELS[col])
 
 
-fig, axes = plt.subplots(1, len(pkv_cols), figsize=(2.4 * len(pkv_cols), 2.4), sharey=True)
-for ax, col in zip(axes, pkv_cols):
-    animal_lines(ax, col)
-    ax.set_title(LABELS[col].split(", ")[1].replace(" (deg/s)", ""))
-axes[0].set_ylabel("peak velocity (deg/s)")
-axes[-1].legend(fontsize=5, loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
-sns.despine(fig)
-fig.tight_layout()
-save(fig, "D peak velocity in amplitude bins")
-
-for col in ("med_amp", "rate", "med_isi"):
+for panel, col in (("D", "pkv"), ("D", "slope"), ("G", "med_amp"), ("G", "rate"), ("G", "med_isi")):
     fig, ax = plt.subplots(figsize=(2.4, 2.4))
     animal_lines(ax, col)
     ax.legend(fontsize=5, loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
     sns.despine(fig)
     fig.tight_layout()
-    save(fig, f"G {col}")
+    save(fig, f"{panel} {col}")
 
 
 # %% E, F: amplitude and ISI distributions (pooled saccades, both eyes); tests are on animal values (G)

@@ -48,14 +48,14 @@ NOTE: ALL stats should be reported in a plain text file and printed out for the 
 
 Introduces head and gaze. Main panels use the stationary/exploration state; all states go to the supplement, because during pursuit turns ferrets are head-led like mice (Wallace et al. 2025).
 
-- **A.** Head angular velocity |ω| and head position aligned to saccade onset (±500 ms), per group, against a shuffled-onset baseline. Summary: peak/baseline by group.
-- **B.** Saccade rate vs head speed: saccades per second of time spent in each |ω| bin, per group. Normalize by time in bin, not raw counts, because time at each head speed changes with age.
-- **C.** Fraction of saccades with the head still (|ω| below threshold over ±100 ms), by group. Threshold from a stationary-IMU noise floor, with a sweep (10/15/20/30°/s) in the supplement.
-- **D.** Gaze-shift classes: example traces of eye-only, eye+head and head-only shifts.
-- **E.** Fraction and rate (per s) of each class by group.
-- **F.** Head contribution vs gaze amplitude (head amplitude / gaze amplitude, binned by gaze amplitude), per group. Tests whether small shifts become eye-only with age.
-- **G.** Gaze-shift amplitude and peak velocity distributions by group, overlaid on the eye-in-head distributions from Fig 2.
-- **H.** Gaze-shift dynamics: eye–head latency and the three-phase structure (counter-rotation, saccade, compensation) by group.
+- **A.** Head angular velocity |ω| and head position aligned to saccade onset, per group, against a shuffled-onset baseline. Summary: peak/baseline by group. This should be similar to the existing plot of eye and head, triggered on head saccade events in eye_head_v2.
+- **B.** Saccade rate vs head rotational velocity: saccades per second of time spent in each |ω| bin, per group. Normalize by time in bin, not raw counts, because time at each head speed changes with age (NEW ANALYSIS)
+- **C.** Gaze-shift amplitude and peak velocity distributions by group (Similar to plots in fig2_eye_dynamics, as based off eye_head_v2).
+- **D.** Fraction of saccades with the head still (|ω| below threshold over ±100 ms), by group. Threshold from a stationary noise floor, with a sweep (10/15/20/30°/s) in the supplement. (NEW ANALYSIS)
+- **E.** Gaze-shift classes: example traces of eye-only, eye+head and head-only shifts. QUESTION: does head-only occur? 
+- **F.** Fraction and rate (per s) of each class by group.
+- **G.** Head contribution vs gaze amplitude (head amplitude / gaze amplitude, binned by gaze amplitude), per group. Tests whether small shifts become eye-only with age. (see eye_head_contribution.py script)
+- **H.** Gaze-shift dynamics: eye–head latency and the three-phase structure (counter-rotation, saccade, compensation) by group. (NEW ANALYSIS- needs discussion)
 
 Mouse benchmarks (Meyer et al. 2020; Michaiel et al. 2020) go in as reference lines or text, not a separate figure.
 

@@ -15,6 +15,7 @@ from scipy.ndimage import gaussian_filter
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, EO_BINS, FS, eo_groups, logamp_logvel,
                                        pooled_intervals, session_rate, event_traces, set_style, save_fig)
@@ -51,6 +52,14 @@ def report(s=""):
 def save(fig, name):
     if SAVE_FIGS:
         save_fig(fig, f"fig2{name}{fig_tag}")
+
+
+def tick_ylim(ax, lo=None, hi=None):
+    """Y limits on the first and last tick, so both ends of the axis are labeled."""
+    lo0, hi0 = ax.get_ylim()
+    ticks = MaxNLocator(5, steps=[1, 2, 2.5, 5, 10]).tick_values(lo0 if lo is None else lo, hi0 if hi is None else hi)
+    ax.set_yticks(ticks)
+    ax.set_ylim(ticks[0], ticks[-1])
 
 
 report(f"Figure 2 stats. EO groups: {', '.join(titles)}")
@@ -146,7 +155,7 @@ for panel, kind in (("A", "displacement"), ("B", "speed")):
     ymax = max(ax.get_ylim()[1] for ax in axes[:len(groups)])
     for ax in axes[:len(groups)]:
         ax.set_xlim((-50, 200) if kind == "speed" else (t_ms[0], t_ms[-1]))
-        ax.set_ylim(0, ymax)
+        tick_ylim(ax, 0, ymax)
     sns.despine(fig)
     save(fig, f"{panel} {kind}")
 
@@ -154,7 +163,8 @@ for panel, kind in (("A", "displacement"), ("B", "speed")):
 # %% C: main-sequence density (log-log), per group; title = median per-session slope
 lx_all, ly_all = logamp_logvel([R for group in groups for R in group])
 amp_lim = (10 ** np.percentile(lx_all, 1), 10 ** np.percentile(lx_all, 99.5))
-vel_lim = (30, 10 ** np.percentile(ly_all, 99.5))
+vel_ticks = [20, 50, 100, 200, 500, 1000]
+vel_lim = (20, min(t for t in vel_ticks if t >= 10 ** np.percentile(ly_all, 99.5)))   # ends on labeled ticks
 xy_bins = (np.arange(-0.5, 2.01, 0.05), np.arange(1.0, 3.51, 0.05))   # log10 deg, log10 deg/s
 levels = np.arange(0.1, 1.01, 0.1)
 levels[-1] = 1 + 1e-9   # include the peak bin itself
@@ -172,14 +182,17 @@ for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
     ax.minorticks_off()
     ax.set_xticks([t for t in [1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]],
                   [str(t) for t in [1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]])
-    ax.set_yticks([t for t in [50, 100, 200, 500] if vel_lim[0] <= t <= vel_lim[1]],
-                  [str(t) for t in [50, 100, 200, 500] if vel_lim[0] <= t <= vel_lim[1]])
+    ax.set_yticks([t for t in vel_ticks if vel_lim[0] <= t <= vel_lim[1]],
+                  [str(t) for t in vel_ticks if vel_lim[0] <= t <= vel_lim[1]])
 fig.colorbar(cs, cax=ax.inset_axes([1.05, 0, 0.05, 1]), label="relative density (peak = 1)")
 fig.tight_layout()
 save(fig, "C main sequence density")
 
 
 # %% D, G: per-animal values by group; one line per animal across groups, black = mean ± SEM over animals
+
+YLIMS = dict(slope=(0.7, 1.0))   # fixed y limits; other measures snap to the data range
+
 
 def animal_lines(ax, col):
     for fid, g in A.dropna(subset=[col]).groupby("id"):
@@ -189,6 +202,7 @@ def animal_lines(ax, col):
     ax.set_xticks(range(len(titles)), titles, rotation=30)
     ax.set_xlim(-0.5, len(titles) - 0.5)
     ax.set_ylabel(LABELS[col])
+    tick_ylim(ax, *YLIMS.get(col, (None, None)))
 
 
 for panel, col in (("D", "pkv"), ("D", "slope"), ("G", "med_amp"), ("G", "rate"), ("G", "med_isi")):
@@ -219,6 +233,7 @@ ax_f.set_xscale("log")
 ax_f.set_xlabel("inter-saccade interval (ms)")
 for fig, ax, name in ((fig_e, ax_e, "E amplitude distribution"), (fig_f, ax_f, "F ISI distribution")):
     ax.legend(fontsize=6, frameon=False)
+    tick_ylim(ax, 0)
     sns.despine(fig)
     fig.tight_layout()
     save(fig, name)

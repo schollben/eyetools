@@ -49,34 +49,24 @@ NOTE: ALL stats should be reported in a plain text file and printed out for the 
 Introduces head and gaze. Main panels use the stationary/exploration state; all states go to the supplement, because during pursuit turns ferrets are head-led like mice (Wallace et al. 2025).
 
 - **A.** Head angular velocity |ω| and head position aligned to saccade onset, per group, against a shuffled-onset baseline. Summary: peak/baseline by group. This should be similar to the existing plot of eye and head, triggered on head saccade events in eye_head_v2.
-- **B.** Saccade rate vs head rotational velocity: saccades per second of time spent in each |ω| bin, per group. Normalize by time in bin, not raw counts, because time at each head speed changes with age (NEW ANALYSIS)
-- **C.** Gaze-shift amplitude and peak velocity distributions by group (Similar to plots in fig2_eye_dynamics, as based off eye_head_v2).
-- **D.** Fraction of saccades with the head still (|ω| below threshold over ±100 ms), by group. Threshold from a stationary noise floor, with a sweep (10/15/20/30°/s) in the supplement. (NEW ANALYSIS)
-- **E.** Gaze-shift classes: example traces of eye-only, eye+head and head-only shifts. QUESTION: does head-only occur? 
-- **F.** Fraction and rate (per s) of each class by group.
-- **G.** Head contribution vs gaze amplitude (head amplitude / gaze amplitude, binned by gaze amplitude), per group. Tests whether small shifts become eye-only with age. (see eye_head_contribution.py script)
-- **H.** Gaze-shift dynamics: eye–head latency and the three-phase structure (counter-rotation, saccade, compensation) by group. (NEW ANALYSIS- needs discussion)
+- **B.** Gaze-shift amplitude and peak velocity distributions by group (Similar to plots in fig2_eye_dynamics, as based off eye_head_v2).
+- **C.** Saccade rate vs head rotational velocity: saccades per second of time spent in each |ω| bin, per group. Normalize by time in bin, not raw counts, because time at each head speed changes with age
+- **D.** Head contribution vs gaze amplitude (head amplitude / gaze amplitude, binned by gaze amplitude), per group. Tests whether small shifts become eye-only with age. (see eye_head_contribution.py script)
 
-Mouse benchmarks (Meyer et al. 2020; Michaiel et al. 2020) go in as reference lines or text, not a separate figure.
-
-Supplement: the same panels by state; saccade rate vs total head rotation per window (main text only if it diverges from B).
-
-## Fig 4. Head stability improves while compensatory gain changes modestly
+Gaze-shift classes: basically nonexistent as eye and head always (somewhat) together!
+<!-- 
+## Fig XX. Head stability improves while compensatory gain changes modestly
 
 Candidate message: stabilization improves through the head more than the eye. Panel H tests this directly. All eye-velocity analyses use intersaccadic samples only (saccades masked); yaw and pitch only.
 
-- **A.** Distribution of total head angular speed |ω| = √(ωx²+ωy²+ωz²) from the gyro (log scale), by group.
-- **B.** % time head-still and still-bout duration by group.
-- **C.** |ω| vs body speed (2D histogram plus median per speed bin), by group. Fit log|ω| \~ speed × group + (1|animal): the intercept is head stability at rest, the slope is how much locomotion drives the head. The speed-residual |ω| is the head-stability index.
-- **D.** Share of eye-in-head variance explained by head rotation: cross-validated R² of eye version on head ω and pitch, intersaccadic, by axis and group.
-- **E.** Compensatory gain (which includes the VOR) per axis: eye velocity vs −head velocity, using version (mean of both eyes), by group.
-- **F.** Frequency-resolved gain and phase (cross-spectral transfer function, about 0.5–10 Hz), by group. A modest broadband change may be clearer in phase or at high frequency.
-- **G.** Gain by head-speed bin and by state (stationary vs running). Marmosets raise compensatory gain during locomotion (Singh et al. 2025).
-- **H.** Residual gaze velocity (slip) during intersaccadic intervals by group, plus the decomposition slip ≈ head ω × (1 − gain): apply early-group gain to late-group head motion and vice versa to apportion the slip change between gain and head stability.
+- **A.** Distribution of total head angular speed |ω| = √(ωx²+ωy²+ωz²) from the gyro (log scale), by group. Compare windows OUTSIDE of saccades as well? (NEW ANAYLSIS)
+- **D.** Share of eye-in-head variance explained by head rotation: cross-validated R² of eye version on head ω and pitch, intersaccadic, by axis and group (NEW ANAYLSIS)
+- **E.** Compensatory gain (which includes the VOR) per axis: eye velocity vs −head velocity, using version (mean of both eyes), by group (from vor_v2.py)?
+- **H.** Residual gaze velocity (slip) during intersaccadic intervals by group, plus the decomposition slip ≈ head ω × (1 − gain): apply early-group gain to late-group head motion and vice versa to apportion the slip change between gain and head stability. (NEW ANAYLSIS)
 
-Supplement: saccade-mask margin sensitivity (e.g., −50 to +150 ms, excluding PSCR and post-saccadic drift); gain across saccade-detection thresholds, since missed small saccades bias gain down; per-eye gain.
+Supplement: saccade-mask margin sensitivity (e.g., −50 to +150 ms, excluding PSCR and post-saccadic drift); gain across saccade-detection thresholds, since missed small saccades bias gain down; per-eye gain. -->
 
-## Fig 5. Gaze strategy during turns develops
+## Fig 4. Gaze strategy during turns develops
 
 Builds on Fig 4: stabilization in the specific case of locomotor turns, following Wallace et al. 2025 (pursuit turns in P56+ ferrets).
 
@@ -93,10 +83,13 @@ Caveat for the text: Wallace et al. 2025 describe the same turn pattern in tree 
 
 A standalone figure that both describes locomotor development and re-runs the key metrics within state and speed. Earlier Results sections point here: "trends persist when conditioned on locomotion speed and state (Fig 6)".
 
-- **A.** Time in each state (running, exploration, approach, chase, stationary) by group.
+- **A.** Distributions of locomotion speed. 
 - **B.** Speed distributions by group: maximum speed (what kits can do) vs median speed (what they choose to do).
-- **C.** Key metrics recomputed within state and at matched speed, by group: saccade rate, head-still saccade fraction, head-stability index, compensatory gain, residual slip. The point is that the Fig 2–4 trends hold.
-- **D (if there is a result).** State differences by group, e.g., chase vs exploration in gain or saccade rate.
+- **C.** pupil size vs locomotion, across EO groups (may not use)
+- **XXX.** Key metrics recomputed within state and at matched speed, by group: saccade rate, head-still saccade fraction, head-stability index, compensatory gain, residual slip. The point is that the Fig 2–4 trends hold. THIS CAN BE OPEN-ENDED TO START. DISCUSS. WHAT PRIMARY METRICS SHOULD WE CONSIDER?
+- **XXX.** |ω| vs body speed (2D histogram plus median per speed bin), by group. Fit log|ω| \~ speed × group + (1|animal): the intercept is head stability at rest, the slope is how much locomotion drives the head. The speed-residual |ω| is the head-stability index.\
+- **XXX.** Gain by head-speed bin and by state (stationary vs running). Marmosets raise compensatory gain during locomotion (Singh et al. 2025).
+
 
 Keep mechanistic claims about locomotion × arousal out of the Results; at most a Discussion sentence.
 
@@ -108,6 +101,8 @@ The message is that the metrics change during the CP window, not that they separ
 - **B.** Schematic: early kit vs P56 kit, showing head stability, head-still saccades, eye–head coupling and residual slip, plus the consequence for retinal input.
 
 Capacity/policy/coordination labels can appear as a color code in A only if they help; otherwise leave them to the Discussion.
+
+
 
 ## Open questions
 

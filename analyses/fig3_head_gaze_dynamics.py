@@ -29,7 +29,7 @@ from scipy.spatial.transform import Rotation
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator, LogLocator, NullFormatter
+from matplotlib.ticker import MaxNLocator, LogLocator, NullFormatter, FormatStrFormatter
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, EO_BINS, FS, EYE_COLOR, HEAD_COLOR, eo_groups,
                                        unwrap_deg, eye_signal, head_signal, running_mask, pooled_intervals, set_style,
@@ -623,6 +623,11 @@ for k, xlab in (("amp", "gaze amplitude (deg)"), ("pkv", "gaze peak velocity (de
     fig, ax = figs[k]
     if k in pool:
         ax.set_xlim(np.percentile(np.concatenate(pool[k]), [0.1, 99.5]))
+    if k == "pkv":   # range < 1.5 decades: label 1, 2, 5 x decade; unlabeled minors at 2-9 x decade
+        ax.xaxis.set_major_locator(LogLocator(10, subs=(1, 2, 5)))
+        ax.xaxis.set_major_formatter(FormatStrFormatter("%g"))
+        ax.xaxis.set_minor_locator(LogLocator(10, subs=np.arange(2, 10)))
+        ax.xaxis.set_minor_formatter(NullFormatter())
     elif k == "isi":
         ax.set_xscale("log")
     ax.set_xlabel(xlab)

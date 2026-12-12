@@ -596,6 +596,8 @@ save(fig, "B rate low vs high head speed")
 isi_bins = (np.unique(np.round(np.logspace(np.log10(50), np.log10(5000), 20) * FS / 1000)) - 0.5) * 1000 / FS
 figs = {k: plt.subplots(figsize=(3, 2.2)) for k in ("amp", "pkv", "isi", "rate")}
 pool = {"amp": [], "pkv": []}
+pkv_all = np.concatenate([SESS[id(R)]["g"].pkv.to_numpy() for group in groups for R in group])
+pkv_binrange = np.log10([pkv_all[pkv_all > 0].min(), pkv_all.max()])   # shared bins (log10 units) so probabilities compare across groups
 report("\n=== C: pooled gaze-shift distributions (LE and RE; tests are on animal values) ===")
 for group, title, c in zip(groups, titles, GROUP_COLORS):
     g = pd.concat([SESS[id(R)]["g"] for R in group])
@@ -610,7 +612,8 @@ for group, title, c in zip(groups, titles, GROUP_COLORS):
     g = g[(g.amplitude_deg > 0) & (g.pkv > 0)]
     for k, x in (("amp", g.amplitude_deg.to_numpy()), ("pkv", g.pkv.to_numpy())):
         pool[k].append(x)
-        sns.histplot(ax=figs[k][1], x=x, log_scale=True, bins=80, element="step", fill=False, stat="density", color=c, label=title)
+        kw = dict(stat="probability", binrange=pkv_binrange) if k == "pkv" else dict(stat="density")
+        sns.histplot(ax=figs[k][1], x=x, log_scale=True, bins=80, element="step", fill=False, color=c, label=title, **kw)
     sns.histplot(ax=figs["isi"][1], x=np.concatenate([SESS[id(R)]["isi"] for R in group]), bins=isi_bins,
                  element="step", fill=False, stat="probability", color=c, label=title)
     sns.histplot(ax=figs["rate"][1], x=np.concatenate([SESS[id(R)]["wr"] for R in group]), bins=rate_bins,

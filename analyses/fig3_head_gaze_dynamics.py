@@ -45,7 +45,10 @@ eo_bins = EO_BINS                     # EO groups to compare
 state = "all"                  # "stationary" (main panels) or "all" (supplement): state at event onset
 EXCLUDE = ((757, 2), (757, 3))        # (id, EO): LE horizontal tracking jitter, RE untracked
 EXCLUDE_HEAD = ((402, 4),)            # (id, EO): head-pose flips
-Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE + EXCLUDE_HEAD]
+EXCLUDE_GEOM = ("session_2025-06-29_ferret_753_EyeCameras_P31_EO3_analyzable_output",    # bad skull reference geometry
+                "session_2025-07-01_ferret_757_EyeCameras_P33_EO5_analyzable_output",    # (mirrored: 753 EO3, 757 EO5 not __2;
+                "session_2025-07-11_ferret_757_EyeCamera_P43_E15__1_analyzable_output")  # neither chirality: 757 EO15)
+Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE + EXCLUDE_HEAD and R.session not in EXCLUDE_GEOM]
 
 flip_eye = "LE"                       # head frame: eye + = head yaw +, gaze = yaw + eye
 speed_threshold, min_bout = 20, 30    # running_mask (mm/s, frames): stationary = not in a running bout
@@ -119,7 +122,8 @@ def windows(x, idx):
 
 report(f"Figure 3 stats. State: {state}. EO groups: {', '.join(titles)}")
 report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE horizontal tracking jitter, RE untracked); "
-       f"{', '.join(f'F{i} EO{e}' for i, e in EXCLUDE_HEAD)} (head-pose flips)")
+       f"{', '.join(f'F{i} EO{e}' for i, e in EXCLUDE_HEAD)} (head-pose flips); "
+       f"F753 EO3, F757 EO5 (P33_EO5, not __2), F757 EO15 (bad skull reference geometry)")
 
 
 # %% per-session event tables

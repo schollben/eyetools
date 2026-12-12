@@ -170,85 +170,85 @@ for fam, cols in families.items():
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
 
 
-# %% A, B: onset-aligned displacement and speed per amplitude bin, per group
-# METHODS: eye-in-head saccades, all onsets.
-# Traces averaged within session first (>= min_n saccades in the bin), lines need >= min_sess sessions;
-# band = mean ± SEM across sessions. n = total saccades.
-t_ms = np.arange(-pre, post) / FS * 1000
-bin_colors = sns.color_palette("viridis", len(amp_bins) - 1)
-report(f"\n=== A, B: onset-aligned traces (NaN-free windows; sessions with >= {min_n} saccades in the bin; lines need "
-       f">= {min_sess} sessions) ===")
+# %% A, B (old layout, replaced by the row-of-4 build below)
+# # METHODS: eye-in-head saccades, all onsets.
+# # Traces averaged within session first (>= min_n saccades in the bin), lines need >= min_sess sessions;
+# # band = mean ± SEM across sessions. n = total saccades.
+# t_ms = np.arange(-pre, post) / FS * 1000
+# bin_colors = sns.color_palette("viridis", len(amp_bins) - 1)
+# report(f"\n=== A, B: onset-aligned traces (NaN-free windows; sessions with >= {min_n} saccades in the bin; lines need "
+#        f">= {min_sess} sessions) ===")
 
-for panel, kind in (("A", "displacement"), ("B", "speed")):
-    w = (t_ms >= -50) & (t_ms <= 200) if kind == "speed" else np.ones(len(t_ms), bool)
-    fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
-    axes = axes.flatten()
-    for ax, group, title in zip(axes, groups, titles):
-        rep = []
-        for lo, hi, c in zip(amp_bins[:-1], amp_bins[1:], bin_colors):
-            sess, n_sacc, ids = [], 0, []
-            for R in group:
-                traces, _ = event_traces(R, "eye", kind, lo, hi, "amplitude_deg", "all", pre, post)
-                if len(traces) >= min_n:
-                    sess.append(np.mean(traces, axis=0))
-                    n_sacc += len(traces)
-                    ids.append(R.id)
-            rep.append(f"{lo}-{hi}°: {n_str(n_sacc, 'saccades', ids)}"
-                       + (f", sessions dropped: {len(group) - len(sess)} (< {min_n} saccades)" if len(group) > len(sess) else "")
-                       + (" (not drawn)" if len(sess) < min_sess else ""))
-            if len(sess) < min_sess:
-                continue
-            arr = np.array(sess)
-            m, se = arr.mean(axis=0), arr.std(axis=0, ddof=1) / np.sqrt(len(arr))
-            ax.plot(t_ms[w], m[w], lw=1, color=c, label=f"{lo}-{hi}°: {n_sacc} / {len(ids)} / {len(set(ids))}")
-            ax.fill_between(t_ms[w], (m - se)[w], (m + se)[w], alpha=0.25, color=c, lw=0)
-        ax.set_title(title)
-        ax.set_xlabel("time from onset (ms)")
-        ax.set_ylabel("speed (deg/s)" if kind == "speed" else "displacement (deg)")
-        ax.legend(fontsize=6, loc="upper center", bbox_to_anchor=(0.5, -0.4), frameon=False,
-                  title="saccades / sessions / animals", title_fontsize=6)
-        report(f"{panel} {kind}, {title}: " + "; ".join(rep))
-    ymax = max(ax.get_ylim()[1] for ax in axes[:len(groups)])
-    for ax in axes[:len(groups)]:
-        ax.set_xlim((-50, 200) if kind == "speed" else (t_ms[0], t_ms[-1]))
-        tick_ylim(ax, 0, ymax)
-    sns.despine(fig)
-    save(fig, f"{panel} {kind}")
+# for panel, kind in (("A", "displacement"), ("B", "speed")):
+#     w = (t_ms >= -50) & (t_ms <= 200) if kind == "speed" else np.ones(len(t_ms), bool)
+#     fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
+#     axes = axes.flatten()
+#     for ax, group, title in zip(axes, groups, titles):
+#         rep = []
+#         for lo, hi, c in zip(amp_bins[:-1], amp_bins[1:], bin_colors):
+#             sess, n_sacc, ids = [], 0, []
+#             for R in group:
+#                 traces, _ = event_traces(R, "eye", kind, lo, hi, "amplitude_deg", "all", pre, post)
+#                 if len(traces) >= min_n:
+#                     sess.append(np.mean(traces, axis=0))
+#                     n_sacc += len(traces)
+#                     ids.append(R.id)
+#             rep.append(f"{lo}-{hi}°: {n_str(n_sacc, 'saccades', ids)}"
+#                        + (f", sessions dropped: {len(group) - len(sess)} (< {min_n} saccades)" if len(group) > len(sess) else "")
+#                        + (" (not drawn)" if len(sess) < min_sess else ""))
+#             if len(sess) < min_sess:
+#                 continue
+#             arr = np.array(sess)
+#             m, se = arr.mean(axis=0), arr.std(axis=0, ddof=1) / np.sqrt(len(arr))
+#             ax.plot(t_ms[w], m[w], lw=1, color=c, label=f"{lo}-{hi}°: {n_sacc} / {len(ids)} / {len(set(ids))}")
+#             ax.fill_between(t_ms[w], (m - se)[w], (m + se)[w], alpha=0.25, color=c, lw=0)
+#         ax.set_title(title)
+#         ax.set_xlabel("time from onset (ms)")
+#         ax.set_ylabel("speed (deg/s)" if kind == "speed" else "displacement (deg)")
+#         ax.legend(fontsize=6, loc="upper center", bbox_to_anchor=(0.5, -0.4), frameon=False,
+#                   title="saccades / sessions / animals", title_fontsize=6)
+#         report(f"{panel} {kind}, {title}: " + "; ".join(rep))
+#     ymax = max(ax.get_ylim()[1] for ax in axes[:len(groups)])
+#     for ax in axes[:len(groups)]:
+#         ax.set_xlim((-50, 200) if kind == "speed" else (t_ms[0], t_ms[-1]))
+#         tick_ylim(ax, 0, ymax)
+#     sns.despine(fig)
+#     save(fig, f"{panel} {kind}")
 
 
-# %% C: main-sequence density (log-log), per group; title = median per-session slope
-lx_all, ly_all = logamp_logvel([R for group in groups for R in group])
-amp_lim = (10 ** np.percentile(lx_all, 0.1), 10 ** np.percentile(lx_all, 99.5))
-vel_ticks = [20, 50, 100, 200, 500, 1000]
-vel_lim = (20, min(t for t in vel_ticks if t >= 10 ** np.percentile(ly_all, 99.5)))   # ends on labeled ticks
-xy_bins = (np.arange(-1.0, 2.01, 0.05), np.arange(1.0, 3.51, 0.05))   # log10 deg, log10 deg/s
-levels = np.arange(0.1, 1.01, 0.1)
-levels[-1] = 1 + 1e-9   # include the peak bin itself
+# %% C (old layout, replaced by the 3-panel build below)
+# lx_all, ly_all = logamp_logvel([R for group in groups for R in group])
+# amp_lim = (10 ** np.percentile(lx_all, 0.1), 10 ** np.percentile(lx_all, 99.5))
+# vel_ticks = [20, 50, 100, 200, 500, 1000]
+# vel_lim = (20, min(t for t in vel_ticks if t >= 10 ** np.percentile(ly_all, 99.5)))   # ends on labeled ticks
+# xy_bins = (np.arange(-1.0, 2.01, 0.05), np.arange(1.0, 3.51, 0.05))   # log10 deg, log10 deg/s
+# levels = np.arange(0.1, 1.01, 0.1)
+# levels[-1] = 1 + 1e-9   # include the peak bin itself
 
-fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
-axes = axes.flatten()
-report("\n=== C: main-sequence density (pooled saccades, both eyes); title = median per-session slope ===")
-for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
-    x, y = logamp_logvel(group)
-    H = gaussian_filter(np.histogram2d(x, y, bins=xy_bins)[0].T, 1)
-    H /= H.max()
-    cs = ax.contourf(10 ** ((xy_bins[0][:-1] + xy_bins[0][1:]) / 2), 10 ** ((xy_bins[1][:-1] + xy_bins[1][1:]) / 2),
-                     H, levels=levels, cmap="Greens")
-    s_med = S.slope[S.group == title].median()
-    ax.set_title(f"{title}\nslope {s_med:.2f}", color=GROUP_COLORS[i])
-    n_c = n_str(len(x), "saccades", [R.id for R in group if len(logamp_logvel([R])[0])])
-    ax.text(0.97, 0.03, n_c, transform=ax.transAxes, ha="right", va="bottom", fontsize=5)
-    report(f"{title}: {n_c} ({sum(len(R.df_LE) + len(R.df_RE) for R in group) - len(x)} saccades with non-finite log "
-           f"amplitude / peak velocity dropped); slope = median over {(S.group == title).sum()} sessions / "
-           f"{S.id[S.group == title].nunique()} animals")
-    ax.set(xscale="log", yscale="log", xlim=amp_lim, ylim=vel_lim, xlabel="amplitude (deg)", ylabel="peak velocity (deg/s)")
-    ax.minorticks_off()
-    ax.set_xticks([t for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]],
-                  [str(t) for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]])
-fig.colorbar(cs, cax=ax.inset_axes([1.05, 0, 0.05, 1]), label="relative density (peak = 1)")
-sns.despine(fig)
-fig.tight_layout()
-save(fig, "C main sequence density")
+# fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
+# axes = axes.flatten()
+# report("\n=== C: main-sequence density (pooled saccades, both eyes); title = median per-session slope ===")
+# for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
+#     x, y = logamp_logvel(group)
+#     H = gaussian_filter(np.histogram2d(x, y, bins=xy_bins)[0].T, 1)
+#     H /= H.max()
+#     cs = ax.contourf(10 ** ((xy_bins[0][:-1] + xy_bins[0][1:]) / 2), 10 ** ((xy_bins[1][:-1] + xy_bins[1][1:]) / 2),
+#                      H, levels=levels, cmap="Greens")
+#     s_med = S.slope[S.group == title].median()
+#     ax.set_title(f"{title}\nslope {s_med:.2f}", color=GROUP_COLORS[i])
+#     n_c = n_str(len(x), "saccades", [R.id for R in group if len(logamp_logvel([R])[0])])
+#     ax.text(0.97, 0.03, n_c, transform=ax.transAxes, ha="right", va="bottom", fontsize=5)
+#     report(f"{title}: {n_c} ({sum(len(R.df_LE) + len(R.df_RE) for R in group) - len(x)} saccades with non-finite log "
+#            f"amplitude / peak velocity dropped); slope = median over {(S.group == title).sum()} sessions / "
+#            f"{S.id[S.group == title].nunique()} animals")
+#     ax.set(xscale="log", yscale="log", xlim=amp_lim, ylim=vel_lim, xlabel="amplitude (deg)", ylabel="peak velocity (deg/s)")
+#     ax.minorticks_off()
+#     ax.set_xticks([t for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]],
+#                   [str(t) for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]])
+# fig.colorbar(cs, cax=ax.inset_axes([1.05, 0, 0.05, 1]), label="relative density (peak = 1)")
+# sns.despine(fig)
+# fig.tight_layout()
+# save(fig, "C main sequence density")
 
 
 # %% D, G: per-session values by group; open circles = sessions, black = mean ± SD over sessions
@@ -267,12 +267,90 @@ def session_points(ax, col):
     tick_ylim(ax, *YLIMS.get(col, (None, None)))
 
 
-for panel, col in (("D", "pkv"), ("D", "slope"), ("G", "med_amp"), ("G", "rate"), ("G", "med_isi")):
+for panel, col in (("D", "pkv"), ("G", "med_amp"), ("G", "rate"), ("G", "med_isi")):   # ("D", "slope"): in the 3-panel build
     fig, ax = plt.subplots(figsize=(2.4, 2.4))
     session_points(ax, col)
     sns.despine(fig)
     fig.tight_layout()
     save(fig, f"{panel} {col}")
+
+
+# %% A, B (row of 4): displacement, then speed, per amplitude bin; first and last EO group
+# METHODS: eye-in-head saccades, all onsets.
+# Traces averaged within session first (>= min_n saccades in the bin), lines need >= min_sess sessions;
+# band = mean ± SEM across sessions. n = total saccades.
+t_ms = np.arange(-pre, post) / FS * 1000
+bin_colors = sns.color_palette("viridis", len(amp_bins) - 1)
+ends = [0, len(groups) - 1]
+report(f"\n=== A, B: onset-aligned traces, {titles[0]} and {titles[-1]} (NaN-free windows; sessions with >= {min_n} "
+       f"saccades in the bin; lines need >= {min_sess} sessions) ===")
+fig, axes = plt.subplots(1, 4, figsize=(8, 3.2), layout="constrained")
+for ax, (kind, gi) in zip(axes, [(k, gi) for k in ("displacement", "speed") for gi in ends]):
+    w = (t_ms >= -50) & (t_ms <= 200) if kind == "speed" else np.ones(len(t_ms), bool)
+    rep = []
+    for lo, hi, c in zip(amp_bins[:-1], amp_bins[1:], bin_colors):
+        sess, n_sacc, ids = [], 0, []
+        for R in groups[gi]:
+            traces, _ = event_traces(R, "eye", kind, lo, hi, "amplitude_deg", "all", pre, post)
+            if len(traces) >= min_n:
+                sess.append(np.mean(traces, axis=0))
+                n_sacc += len(traces)
+                ids.append(R.id)
+        rep.append(f"{lo}-{hi}°: {n_str(n_sacc, 'saccades', ids)}"
+                   + (f", sessions dropped: {len(groups[gi]) - len(sess)} (< {min_n} saccades)" if len(groups[gi]) > len(sess) else "")
+                   + (" (not drawn)" if len(sess) < min_sess else ""))
+        if len(sess) < min_sess:
+            continue
+        arr = np.array(sess)
+        m, se = arr.mean(axis=0), arr.std(axis=0, ddof=1) / np.sqrt(len(arr))
+        ax.plot(t_ms[w], m[w], lw=1, color=c, label=f"{lo}-{hi}°: {n_sacc} / {len(ids)} / {len(set(ids))}")
+        ax.fill_between(t_ms[w], (m - se)[w], (m + se)[w], alpha=0.25, color=c, lw=0)
+    ax.set_title(titles[gi])
+    ax.set_xlabel("time from onset (ms)")
+    ax.set_ylabel("speed (deg/s)" if kind == "speed" else "displacement (deg)")
+    ax.set_xlim((-50, 200) if kind == "speed" else (t_ms[0], t_ms[-1]))
+    ax.legend(fontsize=6, loc="upper center", bbox_to_anchor=(0.5, -0.4), frameon=False,
+              title="saccades / sessions / animals", title_fontsize=6)
+    report(f"{kind}, {titles[gi]}: " + "; ".join(rep))
+for rows in (axes[:2], axes[2:]):
+    ymax = max(ax.get_ylim()[1] for ax in rows)
+    for ax in rows:
+        tick_ylim(ax, 0, ymax)
+sns.despine(fig)
+save(fig, "AB traces")
+
+
+# %% C (3 panels): main-sequence density (log-log), first and last EO group; per-session slopes, all groups
+lx_all, ly_all = logamp_logvel([R for group in groups for R in group])
+amp_lim = (10 ** np.percentile(lx_all, 0.1), 10 ** np.percentile(lx_all, 99.5))
+vel_ticks = [20, 50, 100, 200, 500, 1000]
+vel_lim = (20, min(t for t in vel_ticks if t >= 10 ** np.percentile(ly_all, 99.5)))   # ends on labeled ticks
+xy_bins = (np.arange(-1.0, 2.01, 0.05), np.arange(1.0, 3.51, 0.05))   # log10 deg, log10 deg/s
+levels = np.arange(0.1, 1.01, 0.1)
+levels[-1] = 1 + 1e-9   # include the peak bin itself
+
+fig, axes = plt.subplots(1, 3, figsize=(6.6, 2.4), layout="constrained")
+report(f"\n=== C: main-sequence density, {titles[0]} and {titles[-1]} (pooled saccades, both eyes) ===")
+for ax, gi in zip(axes, ends):
+    x, y = logamp_logvel(groups[gi])
+    H = gaussian_filter(np.histogram2d(x, y, bins=xy_bins)[0].T, 1)
+    H /= H.max()
+    cs = ax.contourf(10 ** ((xy_bins[0][:-1] + xy_bins[0][1:]) / 2), 10 ** ((xy_bins[1][:-1] + xy_bins[1][1:]) / 2),
+                     H, levels=levels, cmap="Greens")
+    ax.set_title(titles[gi], color=GROUP_COLORS[gi])
+    n_c = n_str(len(x), "saccades", [R.id for R in groups[gi] if len(logamp_logvel([R])[0])])
+    ax.text(0.97, 0.03, n_c, transform=ax.transAxes, ha="right", va="bottom", fontsize=5)
+    report(f"{titles[gi]}: {n_c} ({sum(len(R.df_LE) + len(R.df_RE) for R in groups[gi]) - len(x)} saccades with non-finite "
+           f"log amplitude / peak velocity dropped)")
+    ax.set(xscale="log", yscale="log", xlim=amp_lim, ylim=vel_lim, xlabel="amplitude (deg)")
+    ax.minorticks_off()
+    ax.set_xticks([t for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]],
+                  [str(t) for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]])
+axes[0].set_ylabel("peak velocity (deg/s)")
+fig.colorbar(cs, ax=axes[:2], label="relative density (peak = 1)")
+session_points(axes[2], "slope")
+sns.despine(fig)
+save(fig, "C main sequence + slope")
 
 
 # %% E, F: amplitude and ISI distributions (pooled saccades, both eyes); tests are on animal values (G)

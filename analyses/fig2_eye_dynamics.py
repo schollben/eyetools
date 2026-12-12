@@ -379,7 +379,7 @@ for i, (group, title) in enumerate(zip(groups, titles)):
                  stat="probability", color=GROUP_COLORS[i], label=title)
     sns.histplot(ax=ax_r, x=np.concatenate([WR[id(R)] for R in group]), bins=rate_bins, element="step", fill=False,
                  stat="probability", color=GROUP_COLORS[i], label=title)
-ax_e.set_xlim(10 ** np.percentile(np.concatenate(amp_pool), [0.1, 99.5]))
+ax_e.set_xlim(10 ** np.percentile(np.concatenate(amp_pool), [0.1, 100]))
 ax_e.set_xlabel("amplitude (deg)")
 ax_f.set_xscale("log")
 ax_f.set_xlabel("inter-saccade interval (ms)")

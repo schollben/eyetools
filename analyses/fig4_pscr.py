@@ -108,6 +108,12 @@ def report(s=""):
     stats_lines.append(s)
 
 
+def n_str(n_ev, unit, ids):
+    """Sample hierarchy 'N events / N sessions / N animals'; ids = animal id of each session."""
+    ids = list(ids)
+    return f"{n_ev:.0f} {unit} / {len(ids)} sessions / {len(set(ids))} animals"
+
+
 def save(fig, name):
     if SAVE_FIGS:
         save_fig(fig, f"fig4{name}{fig_tag}")
@@ -170,6 +176,8 @@ def pscr(x, v, yv, o, p, nxt, s):
 report(f"Figure 4 stats. Turns: {TURN_DEF}, state: {state}. EO groups: {', '.join(titles)}")
 report(TURN_RULE)
 report(PSCR_RULE)
+report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE horizontal tracking jitter, RE untracked); "
+       f"{', '.join(f'F{i} EO{e}' for i, e in EXCLUDE_HEAD)} (head-pose flips)")
 
 
 # %% per-session tables: turns, eye saccades with head context (B-D), forward saccades with their PSCR (E, F),
@@ -251,21 +259,30 @@ for R in (R for group in groups for R in group):
             elif sign[o] == 0 and o >= 12 and p + pscr_win < n and np.all(np.abs(yv[o - 12:p + pscr_win + 1]) < still_vel):
                 ring.append((eye, o, s * d, *pscr(x, v, yv, o, p, nx, s)))
     cols = ["eye", "onset", "amp", "pscr_amp", "pscr_dur", "head_v", "slip", "slip_frac"]
-    P = pd.DataFrame(P, columns=cols).dropna(subset=["pscr_amp"])
-    ring = pd.DataFrame(ring, columns=cols).dropna(subset=["pscr_amp"])
-    SESS[id(R)] = dict(T=T, E=e, W=W, P=P, ring=ring,
+    P, ring = pd.DataFrame(P, columns=cols), pd.DataFrame(ring, columns=cols)
+    n_nan = (P.pscr_amp.isna().sum(), ring.pscr_amp.isna().sum())   # NaN signal over the saccade / PSCR: dropped
+    P = P.dropna(subset=["pscr_amp"])
+    ring = ring.dropna(subset=["pscr_amp"])
+    SESS[id(R)] = dict(T=T, E=e, W=W, P=P, ring=ring, n_nan=n_nan, n_turn_drop=len(T_all) - len(T),
                        exposure=(st & np.isfinite(yaw)).sum() / FS / 60,
                        yaw=yaw, yv=yv)
 
 for group, title in zip(groups, titles):
     d = [SESS[id(R)] for R in group]
     T = pd.concat([s["T"] for s in d])
-    report(f"{title}: {len(group)} sessions, {len(set(R.id for R in group))} animals, {len(T)} turns "
-           f"({100 * T.overlap.mean():.0f}% overlap a {'path' if TURN_DEF == 'head' else 'head'} turn; median "
-           f"{T.dur_ms.median():.0f} ms, {T.turn_deg.median():.0f} deg), "
-           f"{sum((s['E'].in_turn & s['E'].clean & s['E'].with_head).sum() for s in d)} clean with-head eye saccades "
-           f"in turns (B-D), {sum(len(s['P']) for s in d)} forward saccades in turns (E, F), "
-           f"{sum(len(s['ring']) for s in d)} head-still saccades (ringing reference)")
+    ids = [R.id for R in group]
+    report(f"{title}: {n_str(len(T), 'turns', ids)} ({100 * T.overlap.mean():.0f}% overlap a "
+           f"{'path' if TURN_DEF == 'head' else 'head'} turn; median {T.dur_ms.median():.0f} ms, "
+           f"{T.turn_deg.median():.0f} deg; {sum(s['n_turn_drop'] for s in d)} more dropped: not in state or head "
+           f"untracked over the turn)")
+    report(f"    B-D: {n_str(sum((s['E'].in_turn & s['E'].clean & s['E'].with_head).sum() for s in d), 'clean with-head eye saccades in turns', ids)} "
+           f"(of {sum(s['E'].in_turn.sum() for s in d)} eye saccades in turns; dropped: "
+           f"{sum((s['E'].in_turn & ~s['E'].clean).sum() for s in d)} NaN in the window, "
+           f"{sum((s['E'].in_turn & s['E'].clean & ~s['E'].with_head).sum() for s in d)} against the head)")
+    report(f"    E, F: {n_str(sum(len(s['P']) for s in d), 'forward saccades in turns', ids)}; "
+           f"{n_str(sum(len(s['ring']) for s in d), 'head-still saccades (ringing reference)', ids)} "
+           f"({sum(s['n_nan'][0] for s in d)} forward / {sum(s['n_nan'][1] for s in d)} head-still more dropped: NaN "
+           f"signal over the saccade or PSCR)")
 
 
 # %% per-session table, then per-animal table (sessions of one animal in one group averaged)
@@ -299,7 +316,10 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         pscr_sacc = e[e.in_turn & e.clean & e.with_head]
         enough_pscr = len(pscr_sacc) >= min_ev
         h = P[(P.head_v >= hv_range[0]) & (P.head_v < hv_range[1])]
-        row = dict(id=R.id, eo=R.eo, group=title, gi=gi, n_turns=len(T),
+        row = dict(id=R.id, eo=R.eo, group=title, gi=gi, n_turns=len(T), n_e=len(e),
+                   n_pscr_gain=pscr_sacc.pscr_gain.notna().sum(), n_cr_peak_vel=pscr_sacc.eye_cr_vel.notna().sum(),
+                   n_slip=h.slip.notna().sum(), n_slip_frac=h.slip_frac.notna().sum(), n_pscr_ratio=len(P),
+                   n_ring_ratio=len(rg),
                    turn_rate=len(T) / s["exposure"],
                    pscr_gain=pscr_sacc.pscr_gain.median() if enough_pscr else np.nan,
                    cr_peak_vel=pscr_sacc.eye_cr_vel.median() if enough_pscr else np.nan,
@@ -311,9 +331,12 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         for name, yc in (("sacc_vel_slope", "eye_sacc_vel"), ("cr_vel_slope", "eye_cr_vel")):
             d = pscr_sacc.dropna(subset=["head_peak_vel", yc])
             row[name] = np.polyfit(d.head_peak_vel, d[yc], 1)[0] if len(d) >= min_fit else np.nan
+            row[f"n_{name}"] = len(d)
         for name, col, d, by, edges in (("hslip", "slip", P, "head_v", head_v_bins), ("aamp", "pscr_amp", P, "amp", amp_bins),
                                         ("aring", "pscr_amp", rg, "amp", amp_bins)):
             row.update({f"{name}_{j}": m for j, m in enumerate(binned(d, col, by, edges))})
+            row.update({f"n_{name}_{j}": d[col][(d[by] >= lo) & (d[by] < hi)].notna().sum()
+                        for j, (lo, hi) in enumerate(zip(edges[:-1], edges[1:]))})
         rows.append(row)
 S = pd.DataFrame(rows)
 A = S.groupby(["id", "group", "gi"], as_index=False).mean(numeric_only=True).sort_values(["id", "gi"])
@@ -324,6 +347,16 @@ LABELS = dict(turn_rate="turns per min", pct_eye_in_turn="eye saccades in turns 
               pscr_ratio="PSCR / saccade amplitude", ring_ratio="head-still PSCR / saccade amplitude",
               slip=f"gaze slip during PSCR (deg/s), head {hv_range[0]}-{hv_range[1]}°/s",
               slip_frac=f"slip / head velocity, head {hv_range[0]}-{hv_range[1]}°/s")
+# events behind each per-session value, and why a session's value is NaN (dropped)
+why_ev = f"< {min_ev} clean with-head eye saccades in turns"
+NEV = dict(turn_rate=("n_turns", "turns", ""), pct_eye_in_turn=("n_e", "eye saccades", "no eye saccade"),
+           pscr_gain=("n_pscr_gain", "eye saccades", why_ev), cr_peak_vel=("n_cr_peak_vel", "eye saccades", why_ev),
+           sacc_vel_slope=("n_sacc_vel_slope", "eye saccades", f"< {min_fit} clean with-head eye saccades in turns"),
+           cr_vel_slope=("n_cr_vel_slope", "eye saccades", f"< {min_fit} clean with-head eye saccades in turns"),
+           slip=("n_slip", "forward saccades", f"< {min_n} PSCRs with head {hv_range[0]}-{hv_range[1]}°/s"),
+           slip_frac=("n_slip_frac", "forward saccades", f"< {min_n} PSCRs with head {hv_range[0]}-{hv_range[1]}°/s"),
+           pscr_ratio=("n_pscr_ratio", "forward saccades", f"< {min_n} forward saccades in turns"),
+           ring_ratio=("n_ring_ratio", "head-still saccades", f"< {min_n} head-still saccades"))
 
 # METHODS: group effect on per-animal values: linear mixed model, measure ~ C(group) with a random
 # intercept per animal; p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
@@ -342,9 +375,15 @@ def lmm_lr(d, col, fixed):
 
 
 def describe(col):
-    d = A.dropna(subset=[col])
-    return "  ".join(f"{t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g} "
-                     f"(n={d[col][d.group == t].notna().sum()})" for t in titles)
+    """One line per group: mean ± SD over animals, with the events / sessions / animals behind it; returns the totals."""
+    n_col, unit, why = NEV[col]
+    d, s = A.dropna(subset=[col]), S[S[col].notna()]
+    for gi, (group, t) in enumerate(zip(groups, titles)):
+        k = len(group) - (s.gi == gi).sum()
+        report(f"    {t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g}   "
+               f"({n_str(s[n_col][s.gi == gi].sum(), unit, s.id[s.gi == gi])}"
+               + (f"; sessions dropped: {k} ({why})" if k else "") + ")")
+    return n_str(s[n_col].sum(), unit, s.id)
 
 
 report("\n=== group comparisons on per-animal values (LMM, animal random intercept) ===")
@@ -359,8 +398,10 @@ for fam, cols in families.items():
     p_grp_h = multipletests([r[1] for r in res], method="holm")[1]
     p_tr_h = multipletests([r[3] for r in res], method="holm")[1]
     for (col, _, b, _), pg, pt in zip(res, p_grp_h, p_tr_h):
-        report(f"{LABELS[col]}")
-        report(f"    {describe(col)}   (mean ± SD over animals)")
+        report(f"{LABELS[col]}   (mean ± SD over animals)")
+        tot = describe(col)
+        report(f"    LMM on {A[col].notna().sum()} animal x group values (mean of each animal's sessions in a group), "
+               f"from {tot}")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
 
 # METHODS: PSCR above ringing: per-animal pscr_ratio - ring_ratio, LMM intercept (random intercept per animal, ML),
@@ -370,8 +411,13 @@ with warnings.catch_warnings():
     warnings.simplefilter("ignore")
     fit = smf.mixedlm("diff ~ 1", d, groups=d["id"]).fit(reml=False)
 report(f"\n=== PSCR vs ringing reference ===")
+cells = set(zip(d.id, d.gi))
+in_d = np.array([c in cells for c in zip(S.id, S.gi)], bool)
+sp, sr = S[in_d & S.pscr_ratio.notna()], S[in_d & S.ring_ratio.notna()]
 report(f"PSCR / saccade amplitude minus head-still value: {fit.params['Intercept']:+.3g} (SE {fit.bse['Intercept']:.2g}), "
-       f"z-test p={fit.pvalues['Intercept']:.3g}, {len(d)} animal x group values")
+       f"z-test p={fit.pvalues['Intercept']:.3g}, {len(d)} animal x group values (with both ratios), from "
+       f"{n_str(sp.n_pscr_ratio.sum(), 'forward saccades', sp.id)} and "
+       f"{n_str(sr.n_ring_ratio.sum(), 'head-still saccades', sr.id)}")
 
 # METHODS: slip vs head velocity (F): per-animal bin medians (long format), LMM y ~ head bin + group (both
 # linear indices), random intercept per animal. p per term = LR test dropping it (ML, chi2 1 df); head bin x group
@@ -385,7 +431,9 @@ for name, lab in (("hslip", "slip"),):
         warnings.simplefilter("ignore")
         fits = {f: smf.mixedlm(f"y ~ {f}", L, groups=L["id"]).fit(reml=False) for f in ("b + gi", "gi", "b", "b * gi")}
     full = fits["b + gi"]
-    report(f"{lab} ({len(L)} animal x group x bin values):")
+    cs = [f"{name}_{k}" for k in range(nh)]
+    report(f"{lab} ({len(L)} animal x group x bin values, bin = median of >= {min_bin} PSCRs per session), from "
+           f"{n_str(sum(S[f'n_{c}'][S[c].notna()].sum() for c in cs), 'forward saccades', S.id[S[cs].notna().any(axis=1)])}:")
     report(f"    head velocity: β={full.params['b']:+.3g}/bin, LR p={chi2.sf(2 * (full.llf - fits['gi'].llf), 1):.3g}")
     report(f"    group (age): β={full.params['gi']:+.3g}/group, LR p={chi2.sf(2 * (full.llf - fits['b'].llf), 1):.3g}")
     report(f"    head velocity x group: LR p={chi2.sf(2 * (fits['b * gi'].llf - full.llf), 1):.3g}")
@@ -393,7 +441,7 @@ for name, lab in (("hslip", "slip"),):
 report("\n=== descriptive (not tested) ===")
 for group, t in zip(groups, titles):
     T = pd.concat([SESS[id(R)]["T"] for R in group])
-    report(f"{t}: turn duration {T.dur_ms.median():.0f} ms (IQR {T.dur_ms.quantile(0.25):.0f}-{T.dur_ms.quantile(0.75):.0f}), "
+    report(f"{t} ({n_str(len(T), 'turns', [R.id for R in group])}): turn duration {T.dur_ms.median():.0f} ms (IQR {T.dur_ms.quantile(0.25):.0f}-{T.dur_ms.quantile(0.75):.0f}), "
            f"turn {T.turn_deg.median():.0f} deg (IQR {T.turn_deg.quantile(0.25):.0f}-{T.turn_deg.quantile(0.75):.0f})")
 
 
@@ -424,6 +472,16 @@ def summary_fig(col, name, lo=None, hi=None, chance=None):
 def binned_fig(ax, name, edges, xlab, ylab, ref=None):
     """Per-animal bin medians, mean ± SEM over animals per group; dashed = ref columns (same bins)."""
     x = (np.array(edges[:-1]) + np.array(edges[1:])) / 2
+    for col, what in ((name, f"{ylab} vs {xlab}"), (ref, "dashed: head-still saccades")):
+        if col is None:
+            continue
+        report(f"{what} (session medians of bins with >= {min_bin} saccades; mean ± SEM over animals):")
+        for gi, title in enumerate(titles):
+            parts = []
+            for k, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
+                d = S[(S.gi == gi) & S[f"{col}_{k}"].notna()]
+                parts.append(f"{lo:g}-{hi:g}: {n_str(d[f'n_{col}_{k}'].sum(), 'saccades', d.id)}")
+            report(f"    {title}: " + ", ".join(parts))
     for gi, (title, c) in enumerate(zip(titles, GROUP_COLORS)):
         d = A[A.gi == gi][[f"{name}_{k}" for k in range(len(x))]]
         ax.errorbar(x + 1.5 * (gi - (len(groups) - 1) / 2), d.mean(), yerr=d.sem(), fmt="o-", ms=3, lw=1, capsize=2,
@@ -554,8 +612,8 @@ for c in caption:
 for gi, (group, title) in enumerate(zip(groups, titles)):
     T = pd.concat([SESS[id(R)]["T"] for R in group])
     d = A[A.gi == gi].turn_rate
-    report(f"    {title}: {len(T)} turns, {d.mean():.1f} ± {d.sem():.1f} turns per min (mean ± SEM, {d.count()} "
-           f"animals), median duration {T.dur_ms.median():.0f} ms")
+    report(f"    {title}: {n_str(len(T), 'turns', [R.id for R in group])}, {d.mean():.1f} ± {d.sem():.1f} turns per "
+           f"min (mean ± SEM over {d.count()} animals), median duration {T.dur_ms.median():.0f} ms")
 
 
 # %% B, C (Wallace Fig 4A / 4C, ported from eye_head_v2): eye and head position / velocity around eye saccades in turns
@@ -569,6 +627,8 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
 # that moved with the head (with_head; against-head saccades would cancel in the mean). Each session's mean trace
 # first (>= min_ev saccades for that eye / class), then mean +- SEM across sessions.
 seg_ms = t_ms[-1] - t_ms[0] + 200   # each amplitude class shifted by one window + 200 ms gap
+report(f"\n=== B, C: session-mean traces (clean with-head eye saccades in turns; sessions with >= {min_ev} saccades for "
+       f"that eye / class; lines need >= 2 sessions) ===")
 
 for panel, kind in (("B", "pos"), ("C", "vel")):
     fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
@@ -578,6 +638,7 @@ for panel, kind in (("B", "pos"), ("C", "vel")):
         ns = []
         for ci, (lo, hi) in enumerate(amp_classes):
             m = {"LE": [], "RE": [], "head": []}   # session-mean traces
+            nm = {"LE": [], "RE": [], "head": []}  # (animal id, saccades) of each session trace
             for R in group:
                 e, w = SESS[id(R)]["E"], SESS[id(R)]["W"]
                 sel = (e.in_turn & e.clean & e.with_head & (e.amp_h >= lo) & (e.amp_h < hi)).to_numpy()
@@ -585,8 +646,10 @@ for panel, kind in (("B", "pos"), ("C", "vel")):
                     k = sel & (e.eye == eye).to_numpy()
                     if k.sum() >= min_ev:
                         m[eye].append(w[f"eye_{kind}"][k].mean(0))
+                        nm[eye].append((R.id, k.sum()))
                 if sel.sum() >= min_ev:
                     m["head"].append(w[f"head_{kind}"][sel].mean(0))
+                    nm["head"].append((R.id, sel.sum()))
             t = t_ms + ci * seg_ms
             plot_mean_se(ax, t, np.array(m["LE"]), LE_COLOR, "_LE", min_n=2)
             plot_mean_se(ax, t, np.array(m["RE"]), RE_COLOR, "_RE", min_n=2)
@@ -595,8 +658,8 @@ for panel, kind in (("B", "pos"), ("C", "vel")):
             ax.plot([t[0], t[-1]], [0, 0], color="0.8", lw=0.5)
             ns.append((ci * seg_ms, f"{lo}-{hi}°" if np.isfinite(hi) else f"≥{lo}°"))
             if kind == "pos":
-                report(f"{panel} {title} {ns[-1][1]}: n sessions LE / RE / head = "
-                       f"{len(m['LE'])} / {len(m['RE'])} / {len(m['head'])}")
+                report(f"B, C {title} {ns[-1][1]} (of {len(group)} sessions): "
+                       + "; ".join(f"{k} {n_str(sum(c for _, c in v), 'saccades', [i for i, _ in v])}" for k, v in nm.items()))
         panels.append((ax, ax_h, ns, title))
 
     # shared y limits across groups, head axis scaled by hb / eb: zeros aligned and one bar serves both
@@ -647,7 +710,7 @@ for name, yc, ylab in (("counter-rotation", "eye_cr_vel", "peak negative eye vel
     fig, axes = plt.subplots(1, len(groups), figsize=(2.6 * len(groups), 2.4), squeeze=False, sharex=True, sharey=True)
     all_y = []
     for ax, group, title in zip(axes[0], groups, titles):
-        xs, ys, bm = [], [], []
+        xs, ys, bm, bn = [], [], [], []
         for R in group:
             e = SESS[id(R)]["E"]
             p = e[e.in_turn & e.clean & e.with_head].dropna(subset=["head_peak_vel", yc])
@@ -656,6 +719,9 @@ for name, yc, ylab in (("counter-rotation", "eye_cr_vel", "peak negative eye vel
             ys.append(y)
             bm.append([y[(x >= lo) & (x < hi)].mean() if ((x >= lo) & (x < hi)).sum() >= min_ev else np.nan
                        for lo, hi in zip(head_vel_bins[:-1], head_vel_bins[1:])])
+            bn.append([((x >= lo) & (x < hi)).sum() for lo, hi in zip(head_vel_bins[:-1], head_vel_bins[1:])])
+        ids = np.array([R.id for R in group])
+        n_x = n_str(sum(len(v) for v in xs), "saccades", ids[[len(v) > 0 for v in xs]])
         x, y, bm = np.concatenate(xs), np.concatenate(ys), np.array(bm)
         all_y.append(y)
         n = np.isfinite(bm).sum(0)
@@ -668,11 +734,15 @@ for name, yc, ylab in (("counter-rotation", "eye_cr_vel", "peak negative eye vel
         r = np.corrcoef(x, y)[0, 1]
         rho, p_rho = spearmanr(x, y)
         b = np.polyfit(x, y, 1)[0]
-        ax.text(0.97, 0.97, f"n={len(x)}\nρ={rho:.2f}\nslope={b:.2f}", transform=ax.transAxes, ha="right", va="top",
+        ax.text(0.97, 0.97, f"{n_x}\nρ={rho:.2f}\nslope={b:.2f}", transform=ax.transAxes, ha="right", va="top",
                 fontsize=6)
-        report(f"{title:10s} n={len(x):5d}  Spearman rho={rho:+.3f} (p={p_rho:.2g})  Pearson r={r:+.3f}  "
-               f"slope={b:+.3f}  binned means: "
-               + "  ".join(f"{cc:.0f}:{mm:.0f} (n={k})" for cc, mm, k in zip(centers, mb, n)))
+        report(f"{title:10s} {n_x}  Spearman rho={rho:+.3f} (p={p_rho:.2g})  Pearson r={r:+.3f}  slope={b:+.3f}")
+        parts = []
+        for j, (cc, mm) in enumerate(zip(centers, mb)):
+            k = np.isfinite(bm[:, j])
+            parts.append(f"{cc:.0f}: {mm:.0f} ({n_str(np.array(bn)[k, j].sum(), 'saccades', ids[k])})")
+        report(f"    binned means (deg/s; session means of bins with >= {min_ev} saccades; drawn with >= {min_bin_sess} "
+               f"sessions): " + ", ".join(parts))
         ax.set_title(title, fontsize=7)
         ax.set_xlabel("peak head velocity (deg/s)")
         ax.axhline(0, color="0.8", lw=0.5)
@@ -692,6 +762,7 @@ for col in ("cr_peak_vel", "pscr_gain", "cr_vel_slope", "sacc_vel_slope"):
 
 
 # %% E: PSCR amplitude vs forward saccade amplitude, per group (dashed = head-still saccades, same bins)
+report("\n=== E, F binned panels ===")
 fig, ax = plt.subplots(figsize=(2.8, 2.2))
 binned_fig(ax, "aamp", amp_bins, "forward saccade amplitude (deg)", "PSCR amplitude (deg)", ref="aring")
 tick_ylim(ax, 0)

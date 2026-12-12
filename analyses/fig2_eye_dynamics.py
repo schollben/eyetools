@@ -70,6 +70,12 @@ def report(s=""):
     stats_lines.append(s)
 
 
+def n_str(n_ev, unit, ids):
+    """Sample hierarchy 'N events / N sessions / N animals'; ids = animal id of each session."""
+    ids = list(ids)
+    return f"{n_ev:.0f} {unit} / {len(ids)} sessions / {len(set(ids))} animals"
+
+
 def save(fig, name):
     if SAVE_FIGS:
         save_fig(fig, f"fig2{name}{fig_tag}")
@@ -84,9 +90,12 @@ def tick_ylim(ax, lo=None, hi=None):
 
 
 report(f"Figure 2 stats. EO groups: {', '.join(titles)}")
+report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE horizontal tracking jitter, RE untracked)")
 for group, title in zip(groups, titles):
     n_sacc = sum(len(R.df_LE) + len(R.df_RE) for R in group)
-    report(f"{title}: {len(group)} sessions, {len(set(R.id for R in group))} animals, {n_sacc} saccades")
+    n_win_all = sum(len(getattr(R, f"{eye}_x")) // int(win_sec * FS) for R in group for eye in ("LE", "RE"))
+    report(f"{title}: {n_str(n_sacc, 'saccades', [R.id for R in group])}; {sum(len(WR[id(R)]) for R in group)} of "
+           f"{n_win_all} {win_sec} s eye windows used (rest < {100 * min_tracked:.0f}% tracked)")
 
 
 # %% per-session table, then per-animal table (sessions of one animal in one group averaged)
@@ -103,15 +112,24 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         wr = WR[id(R)]
         row = dict(id=R.id, eo=R.eo, group=title, gi=gi, slope=np.polyfit(x, y, 1)[0],
                    med_amp=np.median(10 ** x), rate=np.median(wr) if len(wr) else np.nan,
-                   med_isi=np.median(isi) if len(isi) else np.nan)
+                   med_isi=np.median(isi) if len(isi) else np.nan, n_sacc=len(x), n_win=len(wr), n_isi=len(isi))
         v = 10 ** y[(10 ** x >= pkv_bin[0]) & (10 ** x < pkv_bin[1])]
         row["pkv"] = np.median(v) if len(v) >= min_n else np.nan
+        row["n_pkv"] = len(v)
         rows.append(row)
 S = pd.DataFrame(rows)
 A = S.groupby(["id", "group", "gi"], as_index=False).mean(numeric_only=True).sort_values(["id", "gi"])
+for gi, (group, title) in enumerate(zip(groups, titles)):
+    if len(group) > (S.gi == gi).sum():
+        report(f"{title}: {len(group) - (S.gi == gi).sum()} sessions with < {min_n} saccades dropped from per-session values")
 
 LABELS = dict(med_amp="median amplitude (deg)", rate="saccade rate (Hz)", med_isi="median ISI (ms)",
               slope="main sequence slope", pkv=f"peak velocity, {pkv_bin[0]}-{pkv_bin[1]}° (deg/s)")
+# events behind each per-session value, and why a session's value is NaN (dropped)
+NEV = dict(pkv=("n_pkv", "saccades", f"< {min_n} saccades in {pkv_bin[0]}-{pkv_bin[1]}°"),
+           slope=("n_sacc", "saccades", ""), med_amp=("n_sacc", "saccades", ""),
+           rate=("n_win", f"{win_sec} s windows", f"no {win_sec} s window >= {100 * min_tracked:.0f}% tracked"),
+           med_isi=("n_isi", "ISIs", "no NaN-free ISI"))
 
 # METHODS: group effect on per-animal values: linear mixed model, measure ~ C(group) with a random
 # intercept per animal; p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
@@ -139,10 +157,16 @@ for fam, cols in families.items():
     p_grp_h = multipletests([r[2] for r in res], method="holm")[1]
     p_tr_h = multipletests([r[4] for r in res], method="holm")[1]
     for (col, d, _, b, _), pg, pt in zip(res, p_grp_h, p_tr_h):
-        desc = "  ".join(f"{t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g} "
-                         f"(n={d[col][d.group == t].notna().sum()})" for t in titles)
-        report(f"{LABELS[col]}")
-        report(f"    {desc}   (mean ± SD over animals)")
+        n_col, unit, why = NEV[col]
+        s = S[S[col].notna()]
+        report(f"{LABELS[col]}   (mean ± SD over animals)")
+        for gi, t in enumerate(titles):
+            k = ((S.gi == gi) & S[col].isna()).sum()
+            report(f"    {t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g}   "
+                   f"({n_str(s[n_col][s.gi == gi].sum(), unit, s.id[s.gi == gi])}"
+                   + (f"; {k} sessions dropped: {why}" if k else "") + ")")
+        report(f"    LMM on {len(d)} animal x group values (mean of each animal's sessions in a group), "
+               f"from {n_str(s[n_col].sum(), unit, s.id)}")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
 
 
@@ -152,29 +176,38 @@ for fam, cols in families.items():
 # band = mean ± SEM across sessions. n = total saccades.
 t_ms = np.arange(-pre, post) / FS * 1000
 bin_colors = sns.color_palette("viridis", len(amp_bins) - 1)
+report(f"\n=== A, B: onset-aligned traces (NaN-free windows; sessions with >= {min_n} saccades in the bin; lines need "
+       f">= {min_sess} sessions) ===")
 
 for panel, kind in (("A", "displacement"), ("B", "speed")):
     w = (t_ms >= -50) & (t_ms <= 200) if kind == "speed" else np.ones(len(t_ms), bool)
     fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
     axes = axes.flatten()
     for ax, group, title in zip(axes, groups, titles):
+        rep = []
         for lo, hi, c in zip(amp_bins[:-1], amp_bins[1:], bin_colors):
-            sess, n_sacc = [], 0
+            sess, n_sacc, ids = [], 0, []
             for R in group:
                 traces, _ = event_traces(R, "eye", kind, lo, hi, "amplitude_deg", "all", pre, post)
                 if len(traces) >= min_n:
                     sess.append(np.mean(traces, axis=0))
                     n_sacc += len(traces)
+                    ids.append(R.id)
+            rep.append(f"{lo}-{hi}°: {n_str(n_sacc, 'saccades', ids)}"
+                       + (f" ({len(group) - len(sess)} sessions with < {min_n} dropped)" if len(group) > len(sess) else "")
+                       + (" (not drawn)" if len(sess) < min_sess else ""))
             if len(sess) < min_sess:
                 continue
             arr = np.array(sess)
             m, se = arr.mean(axis=0), arr.std(axis=0, ddof=1) / np.sqrt(len(arr))
-            ax.plot(t_ms[w], m[w], lw=1, color=c, label=f"{lo}-{hi}° (n={n_sacc})")
+            ax.plot(t_ms[w], m[w], lw=1, color=c, label=f"{lo}-{hi}°: {n_sacc} / {len(ids)} / {len(set(ids))}")
             ax.fill_between(t_ms[w], (m - se)[w], (m + se)[w], alpha=0.25, color=c, lw=0)
         ax.set_title(title)
         ax.set_xlabel("time from onset (ms)")
         ax.set_ylabel("speed (deg/s)" if kind == "speed" else "displacement (deg)")
-        ax.legend(fontsize=6, loc="upper center", bbox_to_anchor=(0.5, -0.4), frameon=False)
+        ax.legend(fontsize=6, loc="upper center", bbox_to_anchor=(0.5, -0.4), frameon=False,
+                  title="saccades / sessions / animals", title_fontsize=6)
+        report(f"{panel} {kind}, {title}: " + "; ".join(rep))
     ymax = max(ax.get_ylim()[1] for ax in axes[:len(groups)])
     for ax in axes[:len(groups)]:
         ax.set_xlim((-50, 200) if kind == "speed" else (t_ms[0], t_ms[-1]))
@@ -194,6 +227,7 @@ levels[-1] = 1 + 1e-9   # include the peak bin itself
 
 fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
 axes = axes.flatten()
+report("\n=== C: main-sequence density (pooled saccades, both eyes); title = median per-session slope ===")
 for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
     x, y = logamp_logvel(group)
     H = gaussian_filter(np.histogram2d(x, y, bins=xy_bins)[0].T, 1)
@@ -202,6 +236,11 @@ for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
                      H, levels=levels, cmap="Greens")
     s_med = S.slope[S.group == title].median()
     ax.set_title(f"{title}\nslope {s_med:.2f}", color=GROUP_COLORS[i])
+    n_c = n_str(len(x), "saccades", [R.id for R in group if len(logamp_logvel([R])[0])])
+    ax.text(0.97, 0.03, n_c, transform=ax.transAxes, ha="right", va="bottom", fontsize=5)
+    report(f"{title}: {n_c} ({sum(len(R.df_LE) + len(R.df_RE) for R in group) - len(x)} saccades with non-finite log "
+           f"amplitude / peak velocity dropped); slope = median over {(S.group == title).sum()} sessions / "
+           f"{S.id[S.group == title].nunique()} animals")
     ax.set(xscale="log", yscale="log", xlim=amp_lim, ylim=vel_lim, xlabel="amplitude (deg)", ylabel="peak velocity (deg/s)")
     ax.minorticks_off()
     ax.set_xticks([t for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]],
@@ -244,9 +283,18 @@ fig_e, ax_e = plt.subplots(figsize=(3, 2.2))
 fig_f, ax_f = plt.subplots(figsize=(3, 2.2))
 fig_r, ax_r = plt.subplots(figsize=(3, 2.2))
 amp_pool = []
+report("\n=== E, F: pooled distributions (both eyes; tests are on animal values) ===")
 for i, (group, title) in enumerate(zip(groups, titles)):
     x, _ = logamp_logvel(group)
     amp_pool.append(x)
+    n_amp = [len(logamp_logvel([R])[0]) for R in group]
+    n_isi = [len(pooled_intervals([R], "eye")) for R in group]
+    n_win = [len(WR[id(R)]) for R in group]
+    n_pairs = sum(max(len(df) - 1, 0) for R in group for df in (R.df_LE, R.df_RE))
+    report(f"{title}: amplitude {n_str(sum(n_amp), 'saccades', [R.id for R, k in zip(group, n_amp) if k])}; ISI "
+           f"{n_str(sum(n_isi), 'ISIs', [R.id for R, k in zip(group, n_isi) if k])} (of {n_pairs} consecutive saccade "
+           f"pairs; rest overlap or span a tracking gap); rate "
+           f"{n_str(sum(n_win), f'{win_sec} s windows', [R.id for R, k in zip(group, n_win) if k])}")
     sns.histplot(ax=ax_e, x=10 ** x, log_scale=True, bins=80, element="step", fill=False, stat="density", color=GROUP_COLORS[i], label=title)
     sns.histplot(ax=ax_f, x=pooled_intervals(group, "eye"), bins=isi_bins, element="step", fill=False,
                  stat="probability", color=GROUP_COLORS[i], label=title)

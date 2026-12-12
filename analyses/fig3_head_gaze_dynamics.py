@@ -29,7 +29,7 @@ from scipy.spatial.transform import Rotation
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator
+from matplotlib.ticker import MaxNLocator, LogLocator, NullFormatter
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, EO_BINS, FS, EYE_COLOR, HEAD_COLOR, eo_groups,
                                        unwrap_deg, eye_signal, head_signal, running_mask, pooled_intervals, set_style,
@@ -562,11 +562,11 @@ for gi, (title, c) in enumerate(zip(titles, GROUP_COLORS)):
     used |= ok
     ax.errorbar(centers[ok], d.mean()[ok], yerr=d.std()[ok], fmt="o-", ms=3, lw=1, capsize=2, color=c, label=title)
 ax.set_xscale("log")
-ax.minorticks_off()
+ax.xaxis.set_major_locator(LogLocator(10))   # labeled decades, unlabeled minor ticks at 2-9 x decade
+ax.xaxis.set_minor_locator(LogLocator(10, subs=np.arange(2, 10)))
+ax.xaxis.set_minor_formatter(NullFormatter())
 x_lo, x_hi = max(omega_bins[np.argmax(used)], 1), omega_bins[nb - np.argmax(used[::-1])]
 ax.set_xlim(x_lo, x_hi)
-x_ticks = sorted({x_lo, x_hi} | {t for t in (1, 10, 100) if x_lo <= t <= x_hi})
-ax.set_xticks(x_ticks, [f"{t:g}" for t in x_ticks])
 ax.set_xlabel("head |ω| (deg/s)")
 ax.set_ylabel("saccade rate (Hz)")
 tick_ylim(ax, 0)

@@ -62,6 +62,8 @@ still_pct = 5                         # percentile of the session's stationary |
 still_win = 12                        # frames (100 ms) before onset and after peak
 still_sweep = (2.5, 5, 10, 25)        # percentiles, reported alongside
 n_shuffle = 20                        # shuffled onsets per saccade (chance)
+win_sec, min_tracked = 10, 0.8       # gaze rate windows (s), min fraction of in-state tracked-gaze frames
+rate_bins = np.arange(0, 8.01, 0.5)
 eye_tol = 3                           # frames an eye-saccade onset may precede gaze onset and count as in the shift
 gaze_pkv_bin = (10, 20)               # fixed gaze amplitude range (deg) for gaze peak velocity (C, stats only)
 gaze_amp_bins = [0, 10, 20, 40, 360]  # gaze amplitude bins, deg (G)
@@ -130,7 +132,8 @@ report(f"Figure 3 stats. State: {state}. EO groups: {', '.join(titles)}")
 # +400 ms) into head_bins. Traces: horizontal gaze, head yaw and eye-in-head, head frame, zeroed at gaze onset and
 # signed so gaze moves +. Head velocity = yaw velocity, eye velocity = horizontal eye velocity, both savgol(11, 3).
 # METHODS: gaze rate = in-state gaze shifts (flips dropped) / in-state tracked-gaze time, per eye; gaze ISI = gap
-# from one shift's peak to the next onset, both in state, NaN-free gaps (pooled_intervals).
+# from one shift's peak to the next onset, both in state, NaN-free gaps (pooled_intervals). Window rate = gaze
+# shifts / in-state tracked-gaze time in 10 s windows with >= 80% such frames, per eye; gaze_rate = median window rate.
 nb = len(omega_bins) - 1
 centers = np.array([np.sqrt(lo * hi) if lo else hi / 2 for lo, hi in zip(omega_bins[:-1], omega_bins[1:])])
 t_ms = np.arange(-pre, post) / FS * 1000
@@ -192,13 +195,21 @@ for R in (R for group in groups for R in group):
     sacc_max, shuf_max = np.concatenate(sacc_max), np.concatenate(shuf_max)
 
     # gaze shifts (LE and RE pooled) in state
-    gz, tr, exposure = [], [], 0.0
+    gz, tr, exposure, wr = [], [], 0.0, []
     for eye, df in (("LE", R.df_LEgaze), ("RE", R.df_REgaze)):
         gh, gv = gaze_hv(eye)
         exposure += (st & np.isfinite(gh)).sum() / FS
         on, pk = df["onset"].to_numpy().astype(int), df["peak"].to_numpy().astype(int)
         keep = st[on] & np.array([not flip[o:p + 1].any() for o, p in zip(on, pk)], bool)
         on, pk = on[keep], pk[keep]
+        trk = st & np.isfinite(gh)
+        ons = np.zeros(n, bool)
+        ons[on] = True
+        w = int(win_sec * FS)
+        for k0 in range(0, n - w + 1, w):
+            n_tr = trk[k0:k0 + w].sum()
+            if n_tr >= min_tracked * w:
+                wr.append(ons[k0:k0 + w].sum() / (n_tr / FS))
         if not len(on):
             continue
         h, v = np.deg2rad(np.asarray(getattr(R, f"{eye}_gaze_horizontal_deg"), float)), np.deg2rad(gv)
@@ -228,7 +239,7 @@ for R in (R for group in groups for R in group):
     T = {k: np.vstack([t[k] for t in tr]) for k in tr[0]}
     g["head_amp"] = np.abs(T["head"][:, t_ms >= 0]).max(1)   # NaN if the head trace has NaN
     SESS[id(R)] = dict(om_tr=om_tr, base=base, sacc_max=sacc_max, shuf_max=shuf_max, thr=thr,
-                       rates=rates, rates_split=rates_split, g=g, T=T, exposure=exposure,
+                       rates=rates, rates_split=rates_split, g=g, T=T, exposure=exposure, wr=np.array(wr),
                        isi=pooled_intervals([R], "gaze", state, speed_threshold, min_bout))
 
 hb_lab = [f"head {lo}-{hi}°" if hi < 360 else f"head >{lo}°" for lo, hi in head_bins]
@@ -246,7 +257,7 @@ for group, title in zip(groups, titles):
 # %% per-session table, then per-animal table (sessions of one animal in one group averaged)
 # METHODS: per session: omega_peak = peak of the mean |ω| trace in
 # peak_win around saccade onset, omega_base = mean of the shuffled-onset baseline (every in-state frame as an onset);
-# rsplit_k = saccade rate (onsets / time) with head |ω| in rate_split[k] (>= min_exposure s; eyes averaged); gaze_amp = median gaze amplitude; gaze_rate, gaze_isi = session rate and median ISI; gaze_pkv =
+# rsplit_k = saccade rate (onsets / time) with head |ω| in rate_split[k] (>= min_exposure s; eyes averaged); gaze_amp = median gaze amplitude; gaze_rate = median 10 s window rate, gaze_isi = median ISI; gaze_pkv =
 # median gaze peak velocity within gaze_pkv_bin (control); share_k = median head share within gaze amplitude bin k.
 # METHODS (A + H, session-mean traces of eye + head shifts in head bin b, t >= 0): eye_peak_b = peak eye displacement
 # (with gaze) after gaze onset; lag_b = time of peak head yaw velocity - time of peak eye velocity (both with gaze).
@@ -261,7 +272,7 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
             rsplit = np.nanmean(s["rates_split"], 0)
         row = dict(id=R.id, eo=R.eo, group=title, gi=gi,
                    omega_peak=s["om_tr"].mean(0)[pk_w].max() if len(s["om_tr"]) >= min_n else np.nan, omega_base=s["base"].mean(),
-                   gaze_amp=g.amplitude_deg.median(), gaze_rate=len(g) / s["exposure"],
+                   gaze_amp=g.amplitude_deg.median(), gaze_rate=np.median(s["wr"]) if len(s["wr"]) else np.nan,
                    gaze_isi=np.median(s["isi"]) if len(s["isi"]) >= min_n else np.nan)
         row.update({f"rate_{k}": r for k, r in enumerate(rate)})
         row.update({f"rsplit_{k}": r for k, r in enumerate(rsplit)})
@@ -502,7 +513,7 @@ fig.tight_layout()
 save(fig, "B rate vs head speed")
 
 # B summary: per-animal saccade rate in the low and high head |ω| ranges (rate_split), shared y
-fig, axes = plt.subplots(1, len(rate_split), figsize=(2.2 * len(rate_split) + 0.6, 2.4), sharey=True)
+fig, axes = plt.subplots(1, len(rate_split), figsize=(1.1 * len(rate_split) + 0.3, 2.4), sharey=True)
 for k, ax in enumerate(axes):
     animal_lines(ax, f"rsplit_{k}")
     ax.set_title(f"head |ω| {rate_split[k][0]}-{rate_split[k][1]}°/s", fontsize=7)
@@ -517,22 +528,24 @@ save(fig, "B rate low vs high head speed")
 # %% C: gaze-shift amplitude, peak velocity and ISI distributions (pooled shifts); per-animal amplitude, rate, ISI
 # ISIs are whole frames; log-spaced bins 50 ms - 5 s with edges on half frames (as fig2).
 isi_bins = (np.unique(np.round(np.logspace(np.log10(50), np.log10(5000), 20) * FS / 1000)) - 0.5) * 1000 / FS
-figs = {k: plt.subplots(figsize=(3, 2.2)) for k in ("amp", "pkv", "isi")}
+figs = {k: plt.subplots(figsize=(3, 2.2)) for k in ("amp", "pkv", "isi", "rate")}
 pool = {"amp": [], "pkv": []}
 for group, title, c in zip(groups, titles, GROUP_COLORS):
     g = pd.concat([SESS[id(R)]["g"] for R in group])
     g = g[(g.amplitude_deg > 0) & (g.pkv > 0)]
-    for k, x in (("amp", np.log10(g.amplitude_deg)), ("pkv", np.log10(g.pkv))):
+    for k, x in (("amp", g.amplitude_deg.to_numpy()), ("pkv", g.pkv.to_numpy())):
         pool[k].append(x)
-        sns.histplot(ax=figs[k][1], x=x, bins=80, element="step", fill=False, stat="density", color=c, label=title)
+        sns.histplot(ax=figs[k][1], x=x, log_scale=True, bins=80, element="step", fill=False, stat="density", color=c, label=title)
     sns.histplot(ax=figs["isi"][1], x=np.concatenate([SESS[id(R)]["isi"] for R in group]), bins=isi_bins,
                  element="step", fill=False, stat="probability", color=c, label=title)
-for k, xlab in (("amp", "log10 gaze amplitude (deg)"), ("pkv", "log10 gaze peak velocity (deg/s)"),
-                ("isi", "inter-gaze-shift interval (ms)")):
+    sns.histplot(ax=figs["rate"][1], x=np.concatenate([SESS[id(R)]["wr"] for R in group]), bins=rate_bins,
+                 element="step", fill=False, stat="probability", color=c, label=title)
+for k, xlab in (("amp", "gaze amplitude (deg)"), ("pkv", "gaze peak velocity (deg/s)"),
+                ("isi", "inter-gaze-shift interval (ms)"), ("rate", f"gaze shift rate (Hz, {win_sec} s windows)")):
     fig, ax = figs[k]
     if k in pool:
-        ax.set_xlim(np.percentile(np.concatenate(pool[k]), [0.5, 99.5]))
-    else:
+        ax.set_xlim(np.percentile(np.concatenate(pool[k]), [0.1, 99.5]))
+    elif k == "isi":
         ax.set_xscale("log")
     ax.set_xlabel(xlab)
     tick_ylim(ax, 0)

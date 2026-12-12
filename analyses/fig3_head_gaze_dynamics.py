@@ -65,7 +65,7 @@ n_shuffle = 20                        # shuffled onsets per saccade (chance)
 win_sec, min_tracked = 10, 0.8       # gaze rate windows (s), min fraction of in-state tracked-gaze frames
 rate_bins = np.arange(0, 8.01, 0.5)
 eye_tol = 3                           # frames an eye-saccade onset may precede gaze onset and count as in the shift
-gaze_pkv_bin = (10, 20)               # fixed gaze amplitude range (deg) for gaze peak velocity (C, stats only)
+gaze_pkv_bin = (10, 20)               # fixed gaze amplitude range (deg) for gaze peak velocity (C)
 gaze_amp_bins = [0, 10, 20, 40, 360]  # gaze amplitude bins, deg (G)
 head_bins = [(0, 20), (20, 360)]      # deg: head movement with each gaze shift = max |head yaw - yaw at gaze onset|
                                       # from onset to +400 ms; one A + H row and one set of stats per bin
@@ -587,7 +587,7 @@ fig.tight_layout()
 save(fig, "B rate low vs high head speed")
 
 
-# %% C: gaze-shift amplitude, peak velocity and ISI distributions (pooled shifts); per-session amplitude, rate, ISI
+# %% C: gaze-shift amplitude, peak velocity and ISI distributions (pooled shifts); per-session amplitude, peak velocity, rate, ISI
 # ISIs are whole frames; log-spaced bins 50 ms - 5 s with edges on half frames (as fig2).
 isi_bins = (np.unique(np.round(np.logspace(np.log10(50), np.log10(5000), 20) * FS / 1000)) - 0.5) * 1000 / FS
 figs = {k: plt.subplots(figsize=(3, 2.2)) for k in ("amp", "pkv", "isi", "rate")}
@@ -624,7 +624,7 @@ for k, xlab in (("amp", "gaze amplitude (deg)"), ("pkv", "gaze peak velocity (de
     sns.despine(fig)
     fig.tight_layout()
     save(fig, f"C gaze {k} distribution")
-for col in ("gaze_amp", "gaze_rate", "gaze_isi"):
+for col in ("gaze_amp", "gaze_pkv", "gaze_rate", "gaze_isi"):
     summary_fig(col, f"C {col}")
 
 

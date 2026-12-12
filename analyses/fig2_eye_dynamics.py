@@ -121,7 +121,7 @@ S = pd.DataFrame(rows)
 A = S.groupby(["id", "group", "gi"], as_index=False).mean(numeric_only=True).sort_values(["id", "gi"])
 for gi, (group, title) in enumerate(zip(groups, titles)):
     if len(group) > (S.gi == gi).sum():
-        report(f"{title}: {len(group) - (S.gi == gi).sum()} sessions with < {min_n} saccades dropped from per-session values")
+        report(f"{title}: sessions dropped from per-session values: {len(group) - (S.gi == gi).sum()} (< {min_n} saccades)")
 
 LABELS = dict(med_amp="median amplitude (deg)", rate="saccade rate (Hz)", med_isi="median ISI (ms)",
               slope="main sequence slope", pkv=f"peak velocity, {pkv_bin[0]}-{pkv_bin[1]}° (deg/s)")
@@ -164,7 +164,7 @@ for fam, cols in families.items():
             k = ((S.gi == gi) & S[col].isna()).sum()
             report(f"    {t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g}   "
                    f"({n_str(s[n_col][s.gi == gi].sum(), unit, s.id[s.gi == gi])}"
-                   + (f"; {k} sessions dropped: {why}" if k else "") + ")")
+                   + (f"; sessions dropped: {k} ({why})" if k else "") + ")")
         report(f"    LMM on {len(d)} animal x group values (mean of each animal's sessions in a group), "
                f"from {n_str(s[n_col].sum(), unit, s.id)}")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
@@ -194,7 +194,7 @@ for panel, kind in (("A", "displacement"), ("B", "speed")):
                     n_sacc += len(traces)
                     ids.append(R.id)
             rep.append(f"{lo}-{hi}°: {n_str(n_sacc, 'saccades', ids)}"
-                       + (f" ({len(group) - len(sess)} sessions with < {min_n} dropped)" if len(group) > len(sess) else "")
+                       + (f", sessions dropped: {len(group) - len(sess)} (< {min_n} saccades)" if len(group) > len(sess) else "")
                        + (" (not drawn)" if len(sess) < min_sess else ""))
             if len(sess) < min_sess:
                 continue

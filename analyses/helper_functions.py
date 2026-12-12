@@ -17,7 +17,7 @@ from utils.eye_velocity import eye_velocity
 # 753 and 757 have some issues and being repreprocessed
 FS = 120.0
 # Tentative 4-bin split (was [(0,3),(4,7),(8,20)]): evens sessions/animal per bin; 9+ still only 4 animals. May change.
-EO_BINS = [(0, 2), (3, 4), (5, 8), (9, 20)]
+EO_BINS = [(0, 2), (3, 5), (6, 8), (9, 20)]
 NORMAL_IDS = (402, 405, 407, 420, 753, 757)
 DELAYED_IDS = (411, 416, 403)
 

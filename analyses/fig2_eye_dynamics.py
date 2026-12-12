@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, EO_BINS, FS, eo_groups, logamp_logvel,
-                                       pooled_intervals, session_rate, event_traces, set_style, save_fig)
+                                       pooled_intervals, event_traces, set_style, save_fig)
 set_style()
 
 with open("./analyses/results.pkl", "rb") as f:
@@ -34,6 +34,28 @@ min_sess = 5                          # min sessions per amplitude bin for a tra
 pre, post = 12, 49                    # frames: -100 to +400 ms from onset
 amp_bins = [0, 4, 8, 12, 20, 45]      # amplitude bins (deg) for the onset traces (A, B)
 pkv_bin = (8, 12)                     # fixed amplitude range (deg) for peak velocity (D)
+
+# METHODS: window rate = saccade onsets on tracked frames / tracked time, in non-overlapping 10 s windows with
+# the eye tracked >= 80% of frames; per eye, pooled over sessions.
+win_sec, min_tracked = 10, 0.8
+rate_bins = np.arange(0, 8.01, 0.5)
+
+
+def window_rates(R):
+    out, w = [], int(win_sec * FS)
+    for eye, df in zip(("LE", "RE"), (R.df_LE, R.df_RE)):
+        tracked = np.isfinite(np.asarray(getattr(R, f"{eye}_x"), float))
+        ons = np.zeros(len(tracked), bool)
+        ons[df["onset"].to_numpy().astype(int)] = True
+        ons &= tracked
+        for k in range(0, len(tracked) - w + 1, w):
+            n_tr = tracked[k:k + w].sum()
+            if n_tr >= min_tracked * w:
+                out.append(ons[k:k + w].sum() / (n_tr / FS))
+    return np.array(out)
+
+
+WR = {id(R): window_rates(R) for R in Results}   # window rates per session (both eyes), keyed by object id
 
 groups, titles = eo_groups(Results, pool_by_eo=True, eo_bins=eo_bins, normal_ids=NORMAL_IDS)
 GROUP_COLORS = sns.color_palette("Greys", len(groups) + 1)[1:]   # works for any number of groups
@@ -68,7 +90,7 @@ for group, title in zip(groups, titles):
 
 
 # %% per-session table, then per-animal table (sessions of one animal in one group averaged)
-# METHODS: per session: median amplitude, saccade rate (session_rate), median ISI (peak -> next onset,
+# METHODS: per session: median amplitude, saccade rate (median of 10 s window rates), median ISI (peak -> next onset,
 # NaN-free gaps), main-sequence OLS slope (log10 pkv on log10 amp), and median peak velocity within
 # the fixed amplitude range (sessions with >= min_n saccades in the bin). Both eyes pooled.
 rows = []
@@ -78,8 +100,9 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         if len(x) < min_n:
             continue
         isi = pooled_intervals([R], "eye")
+        wr = WR[id(R)]
         row = dict(id=R.id, eo=R.eo, group=title, gi=gi, slope=np.polyfit(x, y, 1)[0],
-                   med_amp=np.median(10 ** x), rate=session_rate(R, "eye"),
+                   med_amp=np.median(10 ** x), rate=np.median(wr) if len(wr) else np.nan,
                    med_isi=np.median(isi) if len(isi) else np.nan)
         v = 10 ** y[(10 ** x >= pkv_bin[0]) & (10 ** x < pkv_bin[1])]
         row["pkv"] = np.median(v) if len(v) >= min_n else np.nan
@@ -162,10 +185,10 @@ for panel, kind in (("A", "displacement"), ("B", "speed")):
 
 # %% C: main-sequence density (log-log), per group; title = median per-session slope
 lx_all, ly_all = logamp_logvel([R for group in groups for R in group])
-amp_lim = (10 ** np.percentile(lx_all, 1), 10 ** np.percentile(lx_all, 99.5))
+amp_lim = (10 ** np.percentile(lx_all, 0.1), 10 ** np.percentile(lx_all, 99.5))
 vel_ticks = [20, 50, 100, 200, 500, 1000]
 vel_lim = (20, min(t for t in vel_ticks if t >= 10 ** np.percentile(ly_all, 99.5)))   # ends on labeled ticks
-xy_bins = (np.arange(-0.5, 2.01, 0.05), np.arange(1.0, 3.51, 0.05))   # log10 deg, log10 deg/s
+xy_bins = (np.arange(-1.0, 2.01, 0.05), np.arange(1.0, 3.51, 0.05))   # log10 deg, log10 deg/s
 levels = np.arange(0.1, 1.01, 0.1)
 levels[-1] = 1 + 1e-9   # include the peak bin itself
 
@@ -181,10 +204,8 @@ for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
     ax.set_title(f"{title}\nslope {s_med:.2f}", color=GROUP_COLORS[i])
     ax.set(xscale="log", yscale="log", xlim=amp_lim, ylim=vel_lim, xlabel="amplitude (deg)", ylabel="peak velocity (deg/s)")
     ax.minorticks_off()
-    ax.set_xticks([t for t in [1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]],
-                  [str(t) for t in [1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]])
-    ax.set_yticks([t for t in vel_ticks if vel_lim[0] <= t <= vel_lim[1]],
-                  [str(t) for t in vel_ticks if vel_lim[0] <= t <= vel_lim[1]])
+    ax.set_xticks([t for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]],
+                  [str(t) for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]])
 fig.colorbar(cs, cax=ax.inset_axes([1.05, 0, 0.05, 1]), label="relative density (peak = 1)")
 sns.despine(fig)
 fig.tight_layout()
@@ -222,18 +243,23 @@ isi_bins = (np.unique(np.round(np.logspace(np.log10(50), np.log10(5000), 20) * F
 
 fig_e, ax_e = plt.subplots(figsize=(3, 2.2))
 fig_f, ax_f = plt.subplots(figsize=(3, 2.2))
+fig_r, ax_r = plt.subplots(figsize=(3, 2.2))
 amp_pool = []
 for i, (group, title) in enumerate(zip(groups, titles)):
     x, _ = logamp_logvel(group)
     amp_pool.append(x)
-    sns.histplot(ax=ax_e, x=x, bins=80, element="step", fill=False, stat="density", color=GROUP_COLORS[i], label=title)
+    sns.histplot(ax=ax_e, x=10 ** x, log_scale=True, bins=80, element="step", fill=False, stat="density", color=GROUP_COLORS[i], label=title)
     sns.histplot(ax=ax_f, x=pooled_intervals(group, "eye"), bins=isi_bins, element="step", fill=False,
                  stat="probability", color=GROUP_COLORS[i], label=title)
-ax_e.set_xlim(np.percentile(np.concatenate(amp_pool), [0.5, 99.5]))
-ax_e.set_xlabel("log10 amplitude (deg)")
+    sns.histplot(ax=ax_r, x=np.concatenate([WR[id(R)] for R in group]), bins=rate_bins, element="step", fill=False,
+                 stat="probability", color=GROUP_COLORS[i], label=title)
+ax_e.set_xlim(10 ** np.percentile(np.concatenate(amp_pool), [0.1, 99.5]))
+ax_e.set_xlabel("amplitude (deg)")
 ax_f.set_xscale("log")
 ax_f.set_xlabel("inter-saccade interval (ms)")
-for fig, ax, name in ((fig_e, ax_e, "E amplitude distribution"), (fig_f, ax_f, "F ISI distribution")):
+ax_r.set_xlabel(f"saccade rate (Hz, {win_sec} s windows)")
+for fig, ax, name in ((fig_e, ax_e, "E amplitude distribution"), (fig_f, ax_f, "F ISI distribution"),
+                      (fig_r, ax_r, "F rate distribution")):
     ax.legend(fontsize=6, frameon=False)
     tick_ylim(ax, 0)
     sns.despine(fig)

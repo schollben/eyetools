@@ -441,15 +441,24 @@ def bin_curves(ax, L, col, cen, colors=GROUP_COLORS, ls="-", label=True):
     return np.nanmin(vals), np.nanmax(vals)
 
 
+def log_ticks(axis, lo, hi):
+    """Ticks on a log10-valued axis: labeled at decades (or 1-2-5 if < 1.5 decades shown), minor at 2-9 x decade."""
+    v = np.log10(np.outer(10.0 ** np.arange(-2, 5), np.arange(1, 10)).ravel())
+    major = v[np.isin(np.round(10 ** v / 10 ** np.floor(v)), [1] if hi - lo > 1.5 else [1, 2, 5])]
+    major = major[(major >= lo - 1e-9) & (major <= hi + 1e-9)]
+    axis.set_ticks(major, [f"{10 ** t:g}" for t in major])
+    axis.set_ticks(v[(v >= lo) & (v <= hi)], minor=True)
+
+
 def log_xticks(ax):
     ax.set_xlim(log_speed_edges[0], log_speed_edges[-1])
-    ax.set_xticks([0, 1, 2, 3], ["1", "10", "100", "1000"])
+    log_ticks(ax.xaxis, log_speed_edges[0], log_speed_edges[-1])
     ax.set_xlabel("body speed (mm/s)")
 
 
-def log_yticks(ax):
-    ax.set_ylim(omega_edges[0], omega_edges[-1])
-    ax.set_yticks([0, 1, 2, 3], ["1", "10", "100", "1000"])
+def log_yticks(ax, lo=omega_edges[0], hi=omega_edges[-1]):
+    ax.set_ylim(lo, hi)
+    log_ticks(ax.yaxis, lo, hi)
 
 
 # %% A: speed distributions (session-normalized, averaged over sessions); per-animal running fraction, median speed
@@ -458,8 +467,7 @@ xc = (log_speed_edges[:-1] + log_speed_edges[1:]) / 2
 for group, title, c in zip(groups, titles, GROUP_COLORS):
     ax.plot(xc, np.mean([SESS[id(R)]["s_hist"] for R in group], 0), color=c, lw=1, label=title)
 ax.axvline(np.log10(speed_threshold), ls=":", color="0.6", lw=0.8)
-ax.set_xlim(log_speed_edges[0], log_speed_edges[-1])
-ax.set_xticks([0, 1, 2, 3], ["1", "10", "100", "1000"])
+log_xticks(ax)
 ax.set_xlabel("body speed (mm/s)")
 ax.set_ylabel("fraction of frames")
 tick_ylim(ax, 0)
@@ -505,17 +513,23 @@ for group in groups:
     HC.append(H)
 levels = np.linspace(0.1, 0.9, 5) * np.nanmax(HC)
 xc_s, yc_w = (log_speed_edges[:-1] + log_speed_edges[1:]) / 2, (omega_edges[:-1] + omega_edges[1:]) / 2
-fig, axes = plt.subplots(1, len(groups) + 1, figsize=(2.2 * (len(groups) + 1), 2.4), sharey=True)
+fig, axes = plt.subplots(1, len(groups) + 1, figsize=(2.2 * (len(groups) + 1), 2.4))
+for ax in axes[1:-1]:
+    ax.sharey(axes[0])
+    ax.tick_params(labelleft=False)
 for gi, (ax, H, title) in enumerate(zip(axes, HC, titles)):
-    ax.contourf(xc_s, yc_w, H.T, levels=np.r_[levels, np.nanmax(HC)], cmap="Greys")
+    cf = ax.contourf(xc_s, yc_w, H.T, levels=np.r_[levels, np.nanmax(HC)], cmap="Greys")
     ax.contour(xc_s, yc_w, H.T, levels=levels, colors="k", linewidths=0.5)
     ax.set_title(title, fontsize=7)
-bin_curves(axes[-1], AD, "logw", d_cen)
+fig.colorbar(cf, ax=axes[-2], label="fraction of frames per |ω| bin", format="%.2f", shrink=0.8)
+lo, hi = bin_curves(axes[-1], AD, "logw", d_cen)
 axes[-1].set_title("median per speed bin", fontsize=7)
 axes[-1].legend(fontsize=6, frameon=False)
 for ax in axes:
     log_xticks(ax)
 log_yticks(axes[0])
+pad = 0.05 * (hi - lo)
+log_yticks(axes[-1], lo - pad, hi + pad)
 axes[0].set_ylabel("head |ω| (deg/s)")
 sns.despine(fig)
 fig.tight_layout()

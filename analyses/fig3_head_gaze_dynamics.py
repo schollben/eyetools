@@ -357,8 +357,8 @@ NEV = dict(omega_peak=("n_om", "eye saccades", f"< {min_n} eye saccades with a N
            **{f"{c}_{b}": (f"n_eh_{b}", "eye + head shifts", f"< {min_n} clean eye + head shifts")
               for b in range(len(head_bins)) for c in ("eye_peak", "lag")})
 
-# METHODS: group effect on per-animal values: linear mixed model, measure ~ C(group) with a random
-# intercept per animal; p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
+# METHODS: group effect on per-session values: linear mixed model, measure ~ C(group) with a random
+# intercept per animal (sessions nested in animals); p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
 # Holm-corrected within each family. Linear trend (measure ~ group index) reported alongside.
 families = dict(coupling=["omega_peak"], rate_vs_head=[f"rsplit_{k}" for k in range(len(rate_split))], gaze=["gaze_amp", "gaze_rate", "gaze_isi"],
                 gaze_control=["gaze_pkv"], head_share=[f"share_{k}" for k in range(len(amp_labels))],
@@ -374,39 +374,38 @@ def lmm_lr(d, col, fixed):
 
 
 def describe(col):
-    """One line per group: mean ± SD over animals, with the events / sessions / animals behind it; returns the totals."""
+    """One line per group: mean ± SD over sessions, with the events / sessions / animals behind it; returns the totals."""
     n_col, unit, why = NEV[col]
-    d, s = A.dropna(subset=[col]), S[S[col].notna()]
+    s = S[S[col].notna()]
     for gi, (group, t) in enumerate(zip(groups, titles)):
         k = len(group) - (s.gi == gi).sum()
-        report(f"    {t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g}   "
+        report(f"    {t}: {s[col][s.gi == gi].mean():.3g} ± {s[col][s.gi == gi].std():.2g}   "
                f"({n_str(s[n_col][s.gi == gi].sum(), unit, s.id[s.gi == gi])}"
                + (f"; sessions dropped: {k} ({why})" if k else "") + ")")
     return n_str(s[n_col].sum(), unit, s.id)
 
 
-report("\n=== group comparisons on per-animal values (LMM, animal random intercept) ===")
+report("\n=== group comparisons on per-session values (LMM, animal random intercept: sessions nested in animals) ===")
 for fam, cols in families.items():
     report(f"--- {fam}")
     res = []
     for col in cols:
-        d = A.dropna(subset=[col])
+        d = S.dropna(subset=[col])
         _, p_grp = lmm_lr(d, col, "C(gi)")
         trend, p_tr = lmm_lr(d, col, "gi")
         res.append((col, p_grp, trend.params["gi"], p_tr))
     p_grp_h = multipletests([r[1] for r in res], method="holm")[1]
     p_tr_h = multipletests([r[3] for r in res], method="holm")[1]
     for (col, _, b, _), pg, pt in zip(res, p_grp_h, p_tr_h):
-        report(f"{LABELS[col]}   (mean ± SD over animals)")
+        report(f"{LABELS[col]}   (mean ± SD over sessions)")
         tot = describe(col)
-        report(f"    LMM on {A[col].notna().sum()} animal x group values (mean of each animal's sessions in a group), "
-               f"from {tot}")
+        report(f"    LMM on per-session values (animal random intercept), from {tot}")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
 
-# METHODS: head share vs gaze amplitude and age: per-animal values in each gaze-amplitude bin (long format), LMM
+# METHODS: head share vs gaze amplitude and age: per-session values in each gaze-amplitude bin (long format), LMM
 # share ~ amp_bin + group (both as linear indices), random intercept per animal. p per term = LR test dropping it
 # (ML, chi2 1 df); the amp_bin x group interaction is tested against the additive model the same way.
-L = A.melt(id_vars=["id", "gi"], value_vars=[f"share_{k}" for k in range(len(amp_labels))], var_name="amp_bin",
+L = S.melt(id_vars=["id", "gi"], value_vars=[f"share_{k}" for k in range(len(amp_labels))], var_name="amp_bin",
            value_name="share").dropna()
 L["amp_bin"] = L.amp_bin.str[6:].astype(int)
 with warnings.catch_warnings():
@@ -417,17 +416,17 @@ full = fits["amp_bin + gi"]
 report("\n=== head share of gaze shifts ===")
 report(HEAD_SHARE_RULE)
 sh = [f"share_{k}" for k in range(len(amp_labels))]
-report(f"LMM share ~ gaze amplitude bin + group ({len(L)} animal x group x bin values, bins {', '.join(amp_labels)}), "
+report(f"LMM share ~ gaze amplitude bin + group ({len(L)} session x bin values, animal random intercept, bins {', '.join(amp_labels)}), "
        f"from {n_str(sum(S[f'n_{c}'][S[c].notna()].sum() for c in sh), 'gaze shifts', S.id[S[sh].notna().any(axis=1)])}:")
 report(f"    gaze amplitude: β={full.params['amp_bin']:+.3g}/bin, LR p={chi2.sf(2 * (full.llf - fits['gi'].llf), 1):.3g}")
 report(f"    group (age): β={full.params['gi']:+.3g}/group, LR p={chi2.sf(2 * (full.llf - fits['amp_bin'].llf), 1):.3g}")
 report(f"    amplitude x group interaction: LR p={chi2.sf(2 * (fits['amp_bin * gi'].llf - full.llf), 1):.3g}")
 
-# METHODS: saccade rate, low vs high head |ω| (rate_split) across age: per-animal rates (long format), LMM
+# METHODS: saccade rate, low vs high head |ω| (rate_split) across age: per-session rates (long format), LMM
 # rate ~ high + group + high x group (high = 0/1 for the head-speed range, group as linear index), random intercept per
 # animal. p per term = LR test (ML, chi2 1 df): high vs low, and the interaction (does the high - low difference change
 # with age).
-Lr = A.melt(id_vars=["id", "gi"], value_vars=["rsplit_0", "rsplit_1"], var_name="w", value_name="rate").dropna()
+Lr = S.melt(id_vars=["id", "gi"], value_vars=["rsplit_0", "rsplit_1"], var_name="w", value_name="rate").dropna()
 Lr["high"] = (Lr.w == "rsplit_1").astype(int)
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
@@ -435,7 +434,7 @@ with warnings.catch_warnings():
 sp = [f"{lo}-{hi}°/s" for lo, hi in rate_split]
 report(f"\n=== saccade rate, head |ω| {sp[0]} vs {sp[1]} ===")
 rs = ["rsplit_0", "rsplit_1"]
-report(f"LMM rate ~ head-speed range x group ({len(Lr)} animal x group x range values), "
+report(f"LMM rate ~ head-speed range x group ({len(Lr)} session x range values, animal random intercept), "
        f"from {n_str(sum(S[f'n_{c}'][S[c].notna()].sum() for c in rs), 'eye saccades', S.id[S[rs].notna().any(axis=1)])}:")
 report(f"    {sp[1]} vs {sp[0]}: β={rf['high + gi'].params['high']:+.3g} Hz, "
        f"LR p={chi2.sf(2 * (rf['high + gi'].llf - rf['gi'].llf), 1):.3g}")
@@ -443,10 +442,10 @@ report(f"    difference change with age (interaction): β={rf['high * gi'].param
        f"LR p={chi2.sf(2 * (rf['high * gi'].llf - rf['high + gi'].llf), 1):.3g}")
 
 report("\n=== descriptive (not tested) ===")
-report("baseline head |ω| (deg/s)   (mean ± SD over animals)")
+report("baseline head |ω| (deg/s)   (mean ± SD over sessions)")
 describe("omega_base")
 for k, (lo, hi) in enumerate(zip(omega_bins[:-1], omega_bins[1:])):
-    report(f"saccade rate (Hz), |ω| {lo}-{hi}°/s   (mean ± SD over animals; B draws groups with >= 2 animals)")
+    report(f"saccade rate (Hz), |ω| {lo}-{hi}°/s   (mean ± SD over sessions; B draws groups with >= 2 sessions)")
     describe(f"rate_{k}")
 
 # METHODS: frequency of head-still events, counted over all sessions (no test): saccades with the head still, the
@@ -554,14 +553,14 @@ fig.tight_layout()
 save(fig, "A+H eye head gaze dynamics")
 
 
-# %% B: saccade rate vs head |ω| (per second spent in each bin); mean ± SEM over animals
+# %% B: saccade rate vs head |ω| (per second spent in each bin); mean ± SD over sessions
 fig, ax = plt.subplots(figsize=(2.8, 2.2))
 used = np.zeros(nb, bool)
 for gi, (title, c) in enumerate(zip(titles, GROUP_COLORS)):
-    d = A[A.gi == gi][[f"rate_{k}" for k in range(nb)]]
-    ok = (d.count() >= 2).to_numpy()   # bins with < 2 animals have no SD: dropped
+    d = S[S.gi == gi][[f"rate_{k}" for k in range(nb)]]
+    ok = (d.count() >= 2).to_numpy()   # bins with < 2 sessions have no SD: dropped
     used |= ok
-    ax.errorbar(centers[ok], d.mean()[ok], yerr=d.sem()[ok], fmt="o-", ms=3, lw=1, capsize=2, color=c, label=title)
+    ax.errorbar(centers[ok], d.mean()[ok], yerr=d.std()[ok], fmt="o-", ms=3, lw=1, capsize=2, color=c, label=title)
 ax.set_xscale("log")
 ax.minorticks_off()
 x_lo, x_hi = max(omega_bins[np.argmax(used)], 1), omega_bins[nb - np.argmax(used[::-1])]

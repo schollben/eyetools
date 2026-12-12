@@ -212,16 +212,16 @@ fig.tight_layout()
 save(fig, "C main sequence density")
 
 
-# %% D, G: per-animal values by group; one line per animal across groups, black = mean ± SEM over animals
+# %% D, G: per-session values by group; open circles = sessions, black = mean ± SD over sessions
 
 YLIMS = dict(slope=(0.7, 1.0))   # fixed y limits; other measures snap to the data range
 
 
-def animal_lines(ax, col):
-    for fid, g in A.dropna(subset=[col]).groupby("id"):
-        ax.plot(g.gi, g[col], marker="o", mfc="w", ms=3, lw=0.8, color=FERRET_COLORS[fid], label=f"F{fid}")
-    d = A.dropna(subset=[col]).groupby("gi")[col]
-    ax.errorbar(d.mean().index + 0.15, d.mean(), yerr=d.sem(), fmt="o", ms=4, capsize=3, color="k")
+def session_points(ax, col):
+    for gi, c in enumerate(GROUP_COLORS):
+        v = S.loc[S.gi == gi, col].dropna()
+        ax.plot(np.full(len(v), gi - 0.15), v, "o", ms=2.5, mfc="w", color=c)
+        ax.errorbar(gi + 0.15, v.mean(), yerr=v.std(), fmt="o", ms=4, capsize=3, color="k")
     ax.set_xticks(range(len(titles)), titles, rotation=30)
     ax.set_xlim(-0.5, len(titles) - 0.5)
     ax.set_ylabel(LABELS[col])
@@ -230,8 +230,7 @@ def animal_lines(ax, col):
 
 for panel, col in (("D", "pkv"), ("D", "slope"), ("G", "med_amp"), ("G", "rate"), ("G", "med_isi")):
     fig, ax = plt.subplots(figsize=(2.4, 2.4))
-    animal_lines(ax, col)
-    ax.legend(fontsize=5, loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
+    session_points(ax, col)
     sns.despine(fig)
     fig.tight_layout()
     save(fig, f"{panel} {col}")

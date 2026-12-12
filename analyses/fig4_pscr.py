@@ -397,26 +397,25 @@ for group, t in zip(groups, titles):
            f"turn {T.turn_deg.median():.0f} deg (IQR {T.turn_deg.quantile(0.25):.0f}-{T.turn_deg.quantile(0.75):.0f})")
 
 
-def animal_lines(ax, col):
-    """One line per animal across groups (FERRET_COLORS), black = mean ± SEM over animals."""
-    for fid, g in A.dropna(subset=[col]).groupby("id"):
-        ax.plot(g.gi, g[col], marker="o", mfc="w", ms=3, lw=0.8, color=FERRET_COLORS[fid], label=f"F{fid}")
-    d = A.dropna(subset=[col]).groupby("gi")[col]
-    ax.errorbar(d.mean().index + 0.15, d.mean(), yerr=d.sem(), fmt="o", ms=4, capsize=3, color="k")
+def session_points(ax, col):
+    """One open circle per session (GROUP_COLORS), black = mean ± SD over sessions."""
+    for gi, c in enumerate(GROUP_COLORS):
+        v = S.loc[S.gi == gi, col].dropna()
+        ax.plot(np.full(len(v), gi - 0.15), v, "o", ms=2.5, mfc="w", color=c)
+        ax.errorbar(gi + 0.15, v.mean(), yerr=v.std(), fmt="o", ms=4, capsize=3, color="k")
     ax.set_xticks(range(len(titles)), titles, rotation=30)
     ax.set_xlim(-0.5, len(titles) - 0.5)
     ax.set_ylabel(LABELS[col])
 
 
 def summary_fig(col, name, lo=None, hi=None, chance=None):
-    """Per-animal values by group; gray dashes = group mean of a chance / reference column."""
+    """Per-session values by group; gray dashes = group mean (over sessions) of a chance / reference column."""
     fig, ax = plt.subplots(figsize=(2.4, 2.4))
-    animal_lines(ax, col)
+    session_points(ax, col)
     if chance:
-        d = A.groupby("gi")[chance].mean()
+        d = S.groupby("gi")[chance].mean()
         ax.plot(d.index, d, ls="--", color="0.6", lw=1, zorder=0)
     tick_ylim(ax, lo, hi)
-    ax.legend(fontsize=5, loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
     sns.despine(fig)
     fig.tight_layout()
     save(fig, name)
@@ -436,7 +435,7 @@ def binned_fig(ax, name, edges, xlab, ylab, ref=None):
     ax.set_ylabel(ylab)
 
 
-# %% A: turn detection: example turns (first and last group), turns per minute per animal
+# %% A: turn detection: example turns (first and last group), turns per minute per session
 # Candidates = n_examples-s stretches (starting 0.5 s before a turn, any session of the group) with head and
 # position fully tracked that hold 1-2 turns, all fully inside; ranked by the path heading change of their weakest
 # turn, non-overlapping within a session. All n_candidates are drawn per group (A candidates); example_pick picks
@@ -716,18 +715,17 @@ summary_fig("slip", "F slip", lo=0)
 summary_fig("slip_frac", "F slip fraction", lo=0, hi=1)
 
 
-# %% per-animal metrics across EO groups, all in one row (same values and tests as the stats file; one line per
-# animal, black = mean ± SEM over animals; dashed on PSCR / saccade amplitude = head-still saccades)
+# %% per-session metrics across EO groups, all in one row (tests in the stats file are on per-animal values; open
+# circles = sessions, black = mean ± SD over sessions; dashed on PSCR / saccade amplitude = head-still saccades)
 summary_cols = [c for cols in families.values() for c in cols]
 fig, axes = plt.subplots(1, len(summary_cols), figsize=(2 * len(summary_cols), 2.6))
 for ax, col in zip(axes, summary_cols):
-    animal_lines(ax, col)
+    session_points(ax, col)
     if col == "pscr_ratio":
-        d = A.groupby("gi")["ring_ratio"].mean()
+        d = S.groupby("gi")["ring_ratio"].mean()
         ax.plot(d.index, d, ls="--", color="0.6", lw=1, zorder=0)
-    tick_ylim(ax, 0 if A[col].min() >= 0 else None, 0 if A[col].max() <= 0 else None)
+    tick_ylim(ax, 0 if S[col].min() >= 0 else None, 0 if S[col].max() <= 0 else None)
     ax.yaxis.label.set_fontsize(6)
-axes[-1].legend(fontsize=5, loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
 sns.despine(fig)
 fig.tight_layout()
 save(fig, "summary per-animal metrics")

@@ -42,7 +42,7 @@ with open("./analyses/results.pkl", "rb") as f:
 # SETTINGS
 SAVE_FIGS = True                     # figures + stats file; off until the EO groups are settled
 eo_bins = EO_BINS                     # EO groups to compare
-state = "stationary"                  # "stationary" (main panels) or "all" (supplement): state at event onset
+state = "all"                  # "stationary" (main panels) or "all" (supplement): state at event onset
 EXCLUDE = ((757, 2), (757, 3))        # (id, EO): LE horizontal tracking jitter, RE untracked
 EXCLUDE_HEAD = ((402, 4),)            # (id, EO): head-pose flips
 Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE + EXCLUDE_HEAD]

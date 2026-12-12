@@ -14,7 +14,7 @@ from scipy.ndimage import gaussian_filter
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator
+from matplotlib.ticker import MaxNLocator, LogLocator, NullFormatter
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, EO_BINS, FS, eo_groups, logamp_logvel,
                                        pooled_intervals, event_traces, set_style, save_fig)
@@ -343,9 +343,10 @@ for ax, gi in zip(axes, ends):
     report(f"{titles[gi]}: {n_c} ({sum(len(R.df_LE) + len(R.df_RE) for R in groups[gi]) - len(x)} saccades with non-finite "
            f"log amplitude / peak velocity dropped)")
     ax.set(xscale="log", yscale="log", xlim=amp_lim, ylim=vel_lim, xlabel="amplitude (deg)")
-    ax.minorticks_off()
-    ax.set_xticks([t for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]],
-                  [str(t) for t in [0.2, 0.5, 1, 2, 5, 10, 20] if amp_lim[0] <= t <= amp_lim[1]])
+    for axis in (ax.xaxis, ax.yaxis):   # labeled decades, unlabeled minor ticks at 2-9 x decade
+        axis.set_major_locator(LogLocator(10))
+        axis.set_minor_locator(LogLocator(10, subs=np.arange(2, 10)))
+        axis.set_minor_formatter(NullFormatter())
 axes[0].set_ylabel("peak velocity (deg/s)")
 fig.colorbar(cs, ax=axes[:2], label="relative density (peak = 1)")
 session_points(axes[2], "slope")

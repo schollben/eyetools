@@ -33,7 +33,7 @@ from matplotlib.ticker import MaxNLocator
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, EO_BINS, FS, EYE_COLOR, HEAD_COLOR, eo_groups,
                                        unwrap_deg, eye_signal, head_signal, running_mask, pooled_intervals, set_style,
-                                       save_fig)
+                                       save_fig, event_condition)
 set_style()
 
 with open("./analyses/results.pkl", "rb") as f:
@@ -92,6 +92,12 @@ def report(s=""):
     stats_lines.append(s)
 
 
+def n_str(n_ev, unit, ids):
+    """Sample hierarchy 'N events / N sessions / N animals'; ids = animal id of each session."""
+    ids = list(ids)
+    return f"{n_ev:.0f} {unit} / {len(ids)} sessions / {len(set(ids))} animals"
+
+
 def save(fig, name):
     if SAVE_FIGS:
         save_fig(fig, f"fig3{name}{fig_tag}")
@@ -112,6 +118,8 @@ def windows(x, idx):
 
 
 report(f"Figure 3 stats. State: {state}. EO groups: {', '.join(titles)}")
+report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE horizontal tracking jitter, RE untracked); "
+       f"{', '.join(f'F{i} EO{e}' for i, e in EXCLUDE_HEAD)} (head-pose flips)")
 
 
 # %% per-session event tables
@@ -166,7 +174,7 @@ for R in (R for group in groups for R in group):
         return gh, np.asarray(getattr(R, f"{eye}_gaze_vertical_deg"), float)
 
     # eye saccades (both eyes) in state
-    om_tr, sacc_max, shuf_max, rates, rates_split = [], [], [], [], []
+    om_tr, sacc_max, shuf_max, rates, rates_split, counts, counts_split = [], [], [], [], [], [], []
     for eye, df in (("LE", R.df_LE), ("RE", R.df_RE)):
         on_all = df["onset"].to_numpy().astype(int)
         on, pk = on_all[st[on_all]], df["peak"].to_numpy().astype(int)[st[on_all]]
@@ -182,25 +190,34 @@ for R in (R for group in groups for R in group):
         t_bin = np.bincount(b[m], minlength=nb)[:nb] / FS
         c_bin = np.bincount(b[on_all[m[on_all]]], minlength=nb)[:nb]
         rates.append(np.where(t_bin >= min_exposure, c_bin / np.maximum(t_bin, 1e-9), np.nan))
-        rs = []
+        counts.append(np.where(t_bin >= min_exposure, c_bin, 0))
+        rs, cs = [], []
         for lo, hi in rate_split:
             mr = m & (omega >= lo) & (omega < hi)
             t_r = mr.sum() / FS
             rs.append(mr[on_all].sum() / t_r if t_r >= min_exposure else np.nan)
+            cs.append(mr[on_all].sum() if t_r >= min_exposure else 0)
         rates_split.append(rs)
+        counts_split.append(cs)
     om_tr = np.vstack(om_tr)
     om_tr = om_tr[np.isfinite(om_tr).all(1)]
     base = windows(omega, in_st)   # shuffled-onset baseline: every in-state frame as an onset
-    base = base[np.isfinite(base).all(1)].mean(0)
+    base = base[np.isfinite(base).all(1)]
+    n_base, base = len(base), base.mean(0)
     sacc_max, shuf_max = np.concatenate(sacc_max), np.concatenate(shuf_max)
 
     # gaze shifts (LE and RE pooled) in state
     gz, tr, exposure, wr = [], [], 0.0, []
+    n_gflip, n_gwin_all, n_gpairs = 0, 0, 0
     for eye, df in (("LE", R.df_LEgaze), ("RE", R.df_REgaze)):
         gh, gv = gaze_hv(eye)
         exposure += (st & np.isfinite(gh)).sum() / FS
         on, pk = df["onset"].to_numpy().astype(int), df["peak"].to_numpy().astype(int)
         keep = st[on] & np.array([not flip[o:p + 1].any() for o, p in zip(on, pk)], bool)
+        n_gflip += (st[on] & ~keep).sum()
+        n_gwin_all += n // int(win_sec * FS)
+        k_c = event_condition(R, df, state, speed_threshold, min_bout)
+        n_gpairs += (k_c[:-1] & k_c[1:]).sum()
         on, pk = on[keep], pk[keep]
         trk = st & np.isfinite(gh)
         ons = np.zeros(n, bool)
@@ -240,6 +257,8 @@ for R in (R for group in groups for R in group):
     g["head_amp"] = np.abs(T["head"][:, t_ms >= 0]).max(1)   # NaN if the head trace has NaN
     SESS[id(R)] = dict(om_tr=om_tr, base=base, sacc_max=sacc_max, shuf_max=shuf_max, thr=thr,
                        rates=rates, rates_split=rates_split, g=g, T=T, exposure=exposure, wr=np.array(wr),
+                       counts=counts, counts_split=counts_split, n_base=n_base, n_gflip=n_gflip,
+                       n_gwin_all=n_gwin_all, n_gpairs=n_gpairs,
                        isi=pooled_intervals([R], "gaze", state, speed_threshold, min_bout))
 
 hb_lab = [f"head {lo}-{hi}°" if hi < 360 else f"head >{lo}°" for lo, hi in head_bins]
@@ -247,9 +266,12 @@ hb_lab = [f"head {lo}-{hi}°" if hi < 360 else f"head >{lo}°" for lo, hi in hea
 for group, title in zip(groups, titles):
     d = [SESS[id(R)] for R in group]
     g = pd.concat([s["g"] for s in d])
-    report(f"{title}: {len(group)} sessions, {len(set(R.id for R in group))} animals, "
-           f"{sum(len(s['sacc_max']) for s in d)} eye saccades, {len(g)} gaze shifts "
-           f"({(~g.eye_sacc).sum()} without an eye saccade); eye + head shifts by head movement: "
+    ids = [R.id for R in group]
+    report(f"{title}: {n_str(sum(len(s['sacc_max']) for s in d), 'eye saccades', ids)}; "
+           f"{n_str(len(g), 'gaze shifts', ids)} ({(~g.eye_sacc).sum()} without an eye saccade; "
+           f"{sum(s['n_gflip'] for s in d)} more dropped: head-pose flip); {sum(len(s['wr']) for s in d)} of "
+           f"{sum(s['n_gwin_all'] for s in d)} {win_sec} s gaze windows used (rest < {100 * min_tracked:.0f}% in-state "
+           f"tracked); eye + head shifts by head movement: "
            + ", ".join(f"{l}: {((g.cls == 'eye + head') & (g.head_amp >= lo) & (g.head_amp < hi)).sum()}"
                        for l, (lo, hi) in zip(hb_lab, head_bins)))
 
@@ -276,6 +298,10 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
                    gaze_isi=np.median(s["isi"]) if len(s["isi"]) >= min_n else np.nan)
         row.update({f"rate_{k}": r for k, r in enumerate(rate)})
         row.update({f"rsplit_{k}": r for k, r in enumerate(rsplit)})
+        row.update({f"n_rate_{k}": c for k, c in enumerate(np.sum(s["counts"], 0))})
+        row.update({f"n_rsplit_{k}": c for k, c in enumerate(np.sum(s["counts_split"], 0))})
+        row.update(n_om=len(s["om_tr"]), n_base=s["n_base"], n_sacc_all=len(s["sacc_max"]),
+                   n_gamp=g.amplitude_deg.notna().sum(), n_gwin=len(s["wr"]), n_gisi=len(s["isi"]))
         sm, hm = s["sacc_max"][np.isfinite(s["sacc_max"])], s["shuf_max"][np.isfinite(s["shuf_max"])]
         for p in still_sweep:
             row[f"still_{p}"] = np.mean(sm < s["thr"][p]) if len(sm) >= min_n else np.nan
@@ -284,11 +310,13 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         row["n_sacc"], row["n_sacc_still"] = len(sm), np.sum(sm < s["thr"][still_pct])
         v = g.pkv[(g.amplitude_deg >= gaze_pkv_bin[0]) & (g.amplitude_deg < gaze_pkv_bin[1])]
         row["gaze_pkv"] = v.median() if len(v) >= min_n else np.nan
+        row["n_gpkv"] = len(v)
         row["n_cls"], row["n_eye_only"] = g.cls.notna().sum(), (g.cls == "eye only").sum()
         row["exposure"] = s["exposure"]
         for k, (lo, hi) in enumerate(zip(gaze_amp_bins[:-1], gaze_amp_bins[1:])):
             hs = g.head_share[(g.amplitude_deg >= lo) & (g.amplitude_deg < hi)].dropna()
             row[f"share_{k}"] = hs.median() if len(hs) >= min_n else np.nan
+            row[f"n_share_{k}"] = len(hs)
         post0 = t_ms >= 0
         T = s["T"]
         clean = np.all([np.isfinite(T[k]).all(1) for k in T], 0)
@@ -297,6 +325,7 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
             sel = ((g.cls == "eye + head") & (g.head_amp >= lo) & (g.head_amp < hi)).to_numpy() & clean
             hm = {k: T[k][sel].mean(0) for k in T} if sel.sum() >= min_n else None
             s["h_mean"].append(hm)
+            row[f"n_eh_{b}"] = sel.sum()
             if hm:
                 row[f"eye_peak_{b}"] = hm["eye"][post0].max()
                 row[f"lag_{b}"] = t_ms[post0][np.argmax(hm["head_v"][post0])] - t_ms[post0][np.argmax(hm["eye_v"][post0])]
@@ -313,6 +342,20 @@ LABELS = dict(omega_peak="peak head |ω| after saccade (deg/s)", omega_base="bas
               **{f"eye_peak_{b}": f"peak eye displacement (deg), {l}" for b, l in enumerate(hb_lab)},
               **{f"lag_{b}": f"head - eye velocity-peak lag (ms), {l}" for b, l in enumerate(hb_lab)},
               **{f"share_{k}": f"head share, gaze {a}" for k, a in enumerate(amp_labels)})
+# events behind each per-session value, and why a session's value is NaN (dropped)
+NEV = dict(omega_peak=("n_om", "eye saccades", f"< {min_n} eye saccades with a NaN-free |ω| window"),
+           omega_base=("n_base", "in-state frames", "no NaN-free window"),
+           **{f"rate_{k}": (f"n_rate_{k}", "eye saccades", f"< {min_exposure:g} s in the bin in either eye") for k in range(nb)},
+           **{f"rsplit_{k}": (f"n_rsplit_{k}", "eye saccades", f"< {min_exposure:g} s in the range in either eye")
+              for k in range(len(rate_split))},
+           gaze_amp=("n_gamp", "gaze shifts", "no gaze shift"),
+           gaze_rate=("n_gwin", f"{win_sec} s windows", f"no {win_sec} s window >= {100 * min_tracked:.0f}% in-state tracked"),
+           gaze_isi=("n_gisi", "ISIs", f"< {min_n} ISIs"),
+           gaze_pkv=("n_gpkv", "gaze shifts", f"< {min_n} gaze shifts in {gaze_pkv_bin[0]}-{gaze_pkv_bin[1]}°"),
+           **{f"share_{k}": (f"n_share_{k}", "gaze shifts", f"< {min_n} gaze shifts with a head share")
+              for k in range(len(amp_labels))},
+           **{f"{c}_{b}": (f"n_eh_{b}", "eye + head shifts", f"< {min_n} clean eye + head shifts")
+              for b in range(len(head_bins)) for c in ("eye_peak", "lag")})
 
 # METHODS: group effect on per-animal values: linear mixed model, measure ~ C(group) with a random
 # intercept per animal; p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
@@ -331,9 +374,15 @@ def lmm_lr(d, col, fixed):
 
 
 def describe(col):
-    d = A.dropna(subset=[col])
-    return "  ".join(f"{t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g} "
-                     f"(n={d[col][d.group == t].notna().sum()})" for t in titles)
+    """One line per group: mean ± SD over animals, with the events / sessions / animals behind it; returns the totals."""
+    n_col, unit, why = NEV[col]
+    d, s = A.dropna(subset=[col]), S[S[col].notna()]
+    for gi, (group, t) in enumerate(zip(groups, titles)):
+        k = len(group) - (s.gi == gi).sum()
+        report(f"    {t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g}   "
+               f"({n_str(s[n_col][s.gi == gi].sum(), unit, s.id[s.gi == gi])}"
+               + (f"; sessions dropped: {k} ({why})" if k else "") + ")")
+    return n_str(s[n_col].sum(), unit, s.id)
 
 
 report("\n=== group comparisons on per-animal values (LMM, animal random intercept) ===")
@@ -348,8 +397,10 @@ for fam, cols in families.items():
     p_grp_h = multipletests([r[1] for r in res], method="holm")[1]
     p_tr_h = multipletests([r[3] for r in res], method="holm")[1]
     for (col, _, b, _), pg, pt in zip(res, p_grp_h, p_tr_h):
-        report(f"{LABELS[col]}")
-        report(f"    {describe(col)}   (mean ± SD over animals)")
+        report(f"{LABELS[col]}   (mean ± SD over animals)")
+        tot = describe(col)
+        report(f"    LMM on {A[col].notna().sum()} animal x group values (mean of each animal's sessions in a group), "
+               f"from {tot}")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
 
 # METHODS: head share vs gaze amplitude and age: per-animal values in each gaze-amplitude bin (long format), LMM
@@ -365,7 +416,9 @@ with warnings.catch_warnings():
 full = fits["amp_bin + gi"]
 report("\n=== head share of gaze shifts ===")
 report(HEAD_SHARE_RULE)
-report(f"LMM share ~ gaze amplitude bin + group ({len(L)} animal x group x bin values, bins {', '.join(amp_labels)}):")
+sh = [f"share_{k}" for k in range(len(amp_labels))]
+report(f"LMM share ~ gaze amplitude bin + group ({len(L)} animal x group x bin values, bins {', '.join(amp_labels)}), "
+       f"from {n_str(sum(S[f'n_{c}'][S[c].notna()].sum() for c in sh), 'gaze shifts', S.id[S[sh].notna().any(axis=1)])}:")
 report(f"    gaze amplitude: β={full.params['amp_bin']:+.3g}/bin, LR p={chi2.sf(2 * (full.llf - fits['gi'].llf), 1):.3g}")
 report(f"    group (age): β={full.params['gi']:+.3g}/group, LR p={chi2.sf(2 * (full.llf - fits['amp_bin'].llf), 1):.3g}")
 report(f"    amplitude x group interaction: LR p={chi2.sf(2 * (fits['amp_bin * gi'].llf - full.llf), 1):.3g}")
@@ -381,17 +434,20 @@ with warnings.catch_warnings():
     rf = {f: smf.mixedlm(f"rate ~ {f}", Lr, groups=Lr["id"]).fit(reml=False) for f in ("high + gi", "gi", "high * gi")}
 sp = [f"{lo}-{hi}°/s" for lo, hi in rate_split]
 report(f"\n=== saccade rate, head |ω| {sp[0]} vs {sp[1]} ===")
-report(f"LMM rate ~ head-speed range x group ({len(Lr)} animal x group x range values):")
+rs = ["rsplit_0", "rsplit_1"]
+report(f"LMM rate ~ head-speed range x group ({len(Lr)} animal x group x range values), "
+       f"from {n_str(sum(S[f'n_{c}'][S[c].notna()].sum() for c in rs), 'eye saccades', S.id[S[rs].notna().any(axis=1)])}:")
 report(f"    {sp[1]} vs {sp[0]}: β={rf['high + gi'].params['high']:+.3g} Hz, "
        f"LR p={chi2.sf(2 * (rf['high + gi'].llf - rf['gi'].llf), 1):.3g}")
 report(f"    difference change with age (interaction): β={rf['high * gi'].params['high:gi']:+.3g} Hz/group, "
        f"LR p={chi2.sf(2 * (rf['high * gi'].llf - rf['high + gi'].llf), 1):.3g}")
 
 report("\n=== descriptive (not tested) ===")
-report(f"baseline head |ω| (deg/s):  {describe('omega_base')}")
+report("baseline head |ω| (deg/s)   (mean ± SD over animals)")
+describe("omega_base")
 for k, (lo, hi) in enumerate(zip(omega_bins[:-1], omega_bins[1:])):
-    report(f"saccade rate (Hz), |ω| {lo}-{hi}°/s:  "
-           + "  ".join(f"{t}: {A[f'rate_{k}'][A.group == t].mean():.2f}" for t in titles))
+    report(f"saccade rate (Hz), |ω| {lo}-{hi}°/s   (mean ± SD over animals; B draws groups with >= 2 animals)")
+    describe(f"rate_{k}")
 
 # METHODS: frequency of head-still events, counted over all sessions (no test): saccades with the head still, the
 # same test at shuffled onsets (chance), and eye-only gaze shifts (head still) among gaze shifts with an eye saccade.
@@ -400,12 +456,15 @@ report(STILL_RULE)
 for t in titles + ["all groups"]:
     d = S if t == "all groups" else S[S.group == t]
     report(f"{t}: threshold {d[f'thr_{still_pct}'].mean():.1f} deg/s (mean of sessions, range "
-           f"{d[f'thr_{still_pct}'].min():.1f}-{d[f'thr_{still_pct}'].max():.1f}); saccades with head still "
-           f"{d.n_sacc_still.sum():.0f} / {d.n_sacc.sum():.0f} ({100 * d.n_sacc_still.sum() / d.n_sacc.sum():.2f}%, chance "
-           f"{100 * np.average(d[f'chance_{still_pct}'], weights=d.n_sacc):.2f}%); eye-only gaze shifts "
-           f"{d.n_eye_only.sum():.0f} / {d.n_cls.sum():.0f} ({100 * d.n_eye_only.sum() / d.n_cls.sum():.2f}%, "
-           f"{d.n_eye_only.sum() / d.exposure.sum() * 60:.2f} per min)")
-report("sweep, saccades with head still % (chance %):")
+           f"{d[f'thr_{still_pct}'].min():.1f}-{d[f'thr_{still_pct}'].max():.1f})")
+    report(f"    saccades with head still: {d.n_sacc_still.sum():.0f} of {n_str(d.n_sacc.sum(), 'saccades', d.id[d.n_sacc > 0])} "
+           f"({100 * d.n_sacc_still.sum() / d.n_sacc.sum():.2f}%, chance "
+           f"{100 * np.average(d[f'chance_{still_pct}'], weights=d.n_sacc):.2f}%); "
+           f"{(d.n_sacc_all - d.n_sacc).sum():.0f} saccades without a NaN-free head window dropped")
+    report(f"    eye-only gaze shifts: {d.n_eye_only.sum():.0f} of "
+           f"{n_str(d.n_cls.sum(), 'classified gaze shifts', d.id[d.n_cls > 0])} "
+           f"({100 * d.n_eye_only.sum() / d.n_cls.sum():.2f}%, {d.n_eye_only.sum() / d.exposure.sum() * 60:.2f} per min)")
+report("sweep, saccades with head still % (chance %), same saccades as above:")
 for p in still_sweep:
     report(f"    < {p:g}th pct ({S[f'thr_{p}'].mean():.1f} deg/s):  "
            + "  ".join(f"{t}: {100 * np.average(S[f'still_{p}'][S.group == t], weights=S.n_sacc[S.group == t]):.2f} "
@@ -466,14 +525,20 @@ trace_rows = [[{k: [SESS[id(R)]["h_mean"][b][k] for R in group if SESS[id(R)]["h
 
 fig, axes = plt.subplots(len(head_bins), len(groups), figsize=(2 * len(groups) + 0.6, 2 * len(head_bins)), squeeze=False,
                          sharey="row")
+report(f"\n=== A + H: eye + head gaze shifts, session-mean traces (NaN-free traces; sessions with >= {min_n} shifts in the "
+       f"head bin) ===")
 for ri, traces in enumerate(trace_rows):
     bars = {k: nice(max(np.abs(np.mean(t[k], 0)).max() for t in traces if len(t[k])) / 2) for k, _ in SIGNALS}
-    for ax, t, title in zip(axes[ri], traces, titles):
+    for gi, (ax, t, title) in enumerate(zip(axes[ri], traces, titles)):
         for k, c in SIGNALS:
             group_trace(ax, np.array(t[k]) / bars[k], c, k)
         ax.axhline(0, color="0.8", lw=0.5)
         ax.axvline(0, color="0.8", lw=0.5)
-        ax.set_title(f"{title} (n={len(t['gaze'])} sessions)", fontsize=7)
+        s = S[(S.gi == gi) & S[f"eye_peak_{ri}"].notna()]
+        n_t = n_str(s[f"n_eh_{ri}"].sum(), "gaze shifts", s.id)
+        ax.set_title(f"{title}\n{n_t}", fontsize=6)
+        k = len(groups[gi]) - len(s)
+        report(f"{hb_lab[ri]}, {title}: {n_t}" + (f"; sessions dropped: {k} (< {min_n} shifts)" if k else ""))
         ax.set_xlim(t_ms[0], t_ms[-1])
         ax.set_xlabel("time from gaze onset (ms)")
         ax.spines[["left", "top", "right"]].set_visible(False)
@@ -528,8 +593,17 @@ save(fig, "B rate low vs high head speed")
 isi_bins = (np.unique(np.round(np.logspace(np.log10(50), np.log10(5000), 20) * FS / 1000)) - 0.5) * 1000 / FS
 figs = {k: plt.subplots(figsize=(3, 2.2)) for k in ("amp", "pkv", "isi", "rate")}
 pool = {"amp": [], "pkv": []}
+report("\n=== C: pooled gaze-shift distributions (LE and RE; tests are on animal values) ===")
 for group, title, c in zip(groups, titles, GROUP_COLORS):
     g = pd.concat([SESS[id(R)]["g"] for R in group])
+    n_amp = [((SESS[id(R)]["g"].amplitude_deg > 0) & (SESS[id(R)]["g"].pkv > 0)).sum() for R in group]
+    n_isi = [len(SESS[id(R)]["isi"]) for R in group]
+    n_win = [len(SESS[id(R)]["wr"]) for R in group]
+    report(f"{title}: amplitude, peak velocity {n_str(sum(n_amp), 'gaze shifts', [R.id for R, k in zip(group, n_amp) if k])} "
+           f"({len(g) - sum(n_amp)} with amplitude or peak velocity not > 0 dropped); ISI "
+           f"{n_str(sum(n_isi), 'ISIs', [R.id for R, k in zip(group, n_isi) if k])} (of "
+           f"{sum(SESS[id(R)]['n_gpairs'] for R in group)} consecutive in-state pairs; rest overlap or span a tracking gap); "
+           f"rate {n_str(sum(n_win), f'{win_sec} s windows', [R.id for R, k in zip(group, n_win) if k])}")
     g = g[(g.amplitude_deg > 0) & (g.pkv > 0)]
     for k, x in (("amp", g.amplitude_deg.to_numpy()), ("pkv", g.pkv.to_numpy())):
         pool[k].append(x)

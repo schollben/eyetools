@@ -87,10 +87,12 @@ head_v_bins = [0, 50, 100, 150, 200, 300]   # deg/s, mean head yaw velocity afte
 hv_range = (50, 150)                  # deg/s: fixed head-velocity range for per-session slip fraction (F)
 amp_bins = [0, 5, 10, 15, 20, 40]     # deg, forward saccade horizontal amplitude (E)
 n_examples = 5                        # s of recording per example (A)
-example_pick = (5, 3)                 # candidate # shown in A for the first / last group (see A candidate figures)
+example_pick = (5, 4)                 # candidate # shown in A for the first / last group (see A candidate figures)
+show_s = (5, 2)                       # s of the chosen example shown in A (from its start), first / last group
 n_candidates = 10                     # candidate examples drawn per group (A)
 arrow_every = 12                      # frames between head-yaw arrows on the example paths (A)
 arrow_scale = 6                       # mm/s of path speed per mm of arrow length (A)
+scale_mm, key_mm_s = 100, 200         # A: scale bar (mm) and arrow key (mm/s)
 
 TURN_RULE = (f"head turn = same-sign head yaw velocity > {turn_lo} deg/s that holds > {turn_hi} deg/s for >= "
              f"{turn_min / FS * 1000:.0f} ms and turns the head >= {turn_deg} deg; onset / end at the {turn_lo} deg/s "
@@ -554,17 +556,17 @@ def candidates(group):
     return picked
 
 
-def draw_example(axes, R, t0, title, fs=7):
+def draw_example(axes, R, t0, title, fs=7, n=w):
     """Path panel (+ speed and heading panels when 3 axes are given) of one example; returns its caption line."""
     T, yaw = SESS[id(R)]["T"], SESS[id(R)]["yaw"]
     px, py = np.asarray(R.position_x, float), np.asarray(R.position_y, float)
-    k = np.arange(t0, min(t0 + w, len(px)))
+    k = np.arange(t0, min(t0 + n, len(px)))
     t = (k - t0) / FS
     x, y, speed, heading = path_kin(px, py, k)
     in_turn = np.zeros(len(k), bool)
     shown = []
     for a, b in zip(T.onset, T.end):
-        if b > t0 and a < t0 + w:
+        if b > t0 and a < t0 + n:
             in_turn[max(a - t0, 0):b - t0] = True
             shown.append(f"{(b - a) / FS * 1000:.0f} ms, {heading[b - t0 - 1] - heading[a - t0]:+.0f} deg")
             for ax in axes[1:]:
@@ -576,13 +578,13 @@ def draw_example(axes, R, t0, title, fs=7):
     u, v = speed[j] * np.cos(np.deg2rad(yaw[k[j]])), speed[j] * np.sin(np.deg2rad(yaw[k[j]]))
     ax.quiver(x[j] - x[0], y[j] - y[0], u, v, **arrow_kw)
     ax.update_datalim(np.c_[x[j] - x[0] + u / arrow_scale, y[j] - y[0] + v / arrow_scale])   # arrow tips
-    ax.plot(0, 0, "o", color="k", ms=3)
+    ax.plot(0, 0, "o", color="k", ms=3, clip_on=False)
     ax.set_aspect("equal", adjustable="datalim")
     ax.set_xlabel("x (mm)")
     ax.set_ylabel("y (mm)")
     ax.set_title(title, fontsize=fs)
     if len(axes) == 1:
-        return f"F{R.id} EO{R.eo}, frames {t0}-{t0 + w}: {len(shown)} turn(s) ({'; '.join(shown)})"
+        return f"F{R.id} EO{R.eo}, frames {t0}-{t0 + n}: {len(shown)} turn(s) ({'; '.join(shown)})"
     axes[1].plot(t, speed, color="k", lw=0.8)
     axes[1].axhline(50, color="0.5", ls="--", lw=0.5)
     axes[1].set_ylabel("speed\n(mm/s)")
@@ -590,11 +592,11 @@ def draw_example(axes, R, t0, title, fs=7):
     axes[2].set_ylabel("heading\n(deg)")
     axes[2].set_xlabel("time (s)")
     for ax in axes[1:]:
-        ax.set_xlim(0, n_examples)
+        ax.set_xlim(0, n / FS)
     axes[1].tick_params(labelbottom=False)
     min_ticks(axes[1], 0)
     min_ticks(axes[2])
-    return f"F{R.id} EO{R.eo}, frames {t0}-{t0 + w}: {len(shown)} turn(s) ({'; '.join(shown)})"
+    return f"F{R.id} EO{R.eo}, frames {t0}-{t0 + n}: {len(shown)} turn(s) ({'; '.join(shown)})"
 
 
 ratios = dict(height_ratios=[1.6, 0.4, 0.5])
@@ -611,21 +613,24 @@ for col, (group, title) in enumerate(((groups[0], titles[0]), (groups[-1], title
     save(cf, f"A example candidates {title}")
     _, R, o = cands[example_pick[col]]
     caption.append(f"{title} example (#{example_pick[col]}) "
-                   + draw_example(axes[col:col + 1], R, o, f"{title} (F{R.id} EO{R.eo})", fs=6))
-# same mm scale in both panels: each path centred in a square of the larger span (path + arrow tips)
-half = max(max(np.ptp(ax.dataLim.intervalx), np.ptp(ax.dataLim.intervaly)) for ax in axes) / 2
+                   + draw_example(axes[col:col + 1], R, o, f"{title} (F{R.id} EO{R.eo})", fs=6,
+                                  n=int(show_s[col] * FS)))
+# same mm scale in both panels: each path centred in a square of the larger span (path + arrow tips) + 5%
+half = 1.05 * max(max(np.ptp(ax.dataLim.intervalx), np.ptp(ax.dataLim.intervaly)) for ax in axes) / 2
 for ax in axes:
     cx, cy = ax.dataLim.intervalx.mean(), ax.dataLim.intervaly.mean()
     ax.set_xlim(cx - half, cx + half)
     ax.set_ylim(cy - half, cy + half)
     ax.set_aspect("equal", adjustable="box")
     ax.axis("off")
-# scale bar (50 mm) and arrow key (100 mm/s), bottom right of the last panel
-x1, y0 = cx + half, cy - half
-ax.plot([x1 - 50, x1], [y0, y0], color="k", lw=1)
-ax.text(x1 - 25, y0 + 3, "50 mm", fontsize=5, ha="center", va="bottom")
-ax.quiver(x1 - 100 / arrow_scale, y0 + 22, 100, 0, **arrow_kw)
-ax.text(x1 - 50 / arrow_scale, y0 + 25, "100 mm/s", fontsize=5, ha="center", va="bottom", color=HEAD_COLOR)
+# scale bar and arrow key, bottom right of the first panel
+ax = axes[0]
+x1, y0 = ax.get_xlim()[1], ax.get_ylim()[0]
+ax.plot([x1 - scale_mm, x1], [y0, y0], color="k", lw=1)
+ax.text(x1 - scale_mm / 2, y0 + 0.03 * half, f"{scale_mm} mm", fontsize=5, ha="center", va="bottom")
+ax.quiver(x1 - key_mm_s / arrow_scale, y0 + 0.2 * half, key_mm_s, 0, **arrow_kw)
+ax.text(x1 - key_mm_s / arrow_scale / 2, y0 + 0.23 * half, f"{key_mm_s} mm/s", fontsize=5, ha="center", va="bottom",
+        color=HEAD_COLOR)
 save(fig, "A example turns", exact=True)
 summary_fig("turn_rate", "A turn rate", lo=0)
 summary_fig("pct_eye_in_turn", "A eye saccades in turns", lo=0)
@@ -633,8 +638,8 @@ report("\n=== Fig 4A caption (draft) ===")
 report(f"Turn detection. Turns are arcs in the overhead path of the head: same-direction curvature while moving "
        f"> 50 mm/s, lasting >= 0.5 s and changing heading >= 30 deg (find_arcs, path smoothed at 80 ms and 240 ms to "
        f"catch tight and wide arcs). Examples from the youngest ({titles[0]}) and oldest ({titles[-1]}) groups, "
-       f"{n_examples} s each, same scale. Overhead path of the head (dot = start), detected turns thick. Arrows every "
-       f"{arrow_every / FS * 1000:.0f} ms point along head yaw; length = path speed (key 100 mm/s). Bar = 50 mm.")
+       f"{show_s[0]:g} s and {show_s[1]:g} s, same scale. Overhead path of the head (dot = start), detected turns thick. Arrows every "
+       f"{arrow_every / FS * 1000:.0f} ms point along head yaw; length = path speed (key {key_mm_s} mm/s). Bar = {scale_mm} mm.")
 for c in caption:
     report(f"    {c}")
 for gi, (group, title) in enumerate(zip(groups, titles)):

@@ -4,7 +4,6 @@ import sys
 sys.path.insert(0, "")  # ensure cwd is on path so local_config.py is found
 from setup_check import local_config
 sys.path.insert(0, local_config.EYETOOLS_ROOT)
-from utils import create_subplot_grid
 from utils.config import SAVELOC
 import pickle
 import warnings
@@ -133,7 +132,8 @@ bin_colors = sns.color_palette("viridis", len(amp_bins) - 1)
 
 for panel, kind in (("A", "displacement"), ("B", "speed")):
     w = (t_ms >= -50) & (t_ms <= 200) if kind == "speed" else np.ones(len(t_ms), bool)
-    fig, axes = create_subplot_grid(len(groups))
+    fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
+    axes = axes.flatten()
     for ax, group, title in zip(axes, groups, titles):
         for lo, hi, c in zip(amp_bins[:-1], amp_bins[1:], bin_colors):
             sess, n_sacc = [], 0
@@ -169,7 +169,8 @@ xy_bins = (np.arange(-0.5, 2.01, 0.05), np.arange(1.0, 3.51, 0.05))   # log10 de
 levels = np.arange(0.1, 1.01, 0.1)
 levels[-1] = 1 + 1e-9   # include the peak bin itself
 
-fig, axes = create_subplot_grid(len(groups))
+fig, axes = plt.subplots(1, len(groups), figsize=(2 * len(groups), 2), squeeze=False)
+axes = axes.flatten()
 for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
     x, y = logamp_logvel(group)
     H = gaussian_filter(np.histogram2d(x, y, bins=xy_bins)[0].T, 1)
@@ -185,6 +186,7 @@ for i, (ax, group, title) in enumerate(zip(axes, groups, titles)):
     ax.set_yticks([t for t in vel_ticks if vel_lim[0] <= t <= vel_lim[1]],
                   [str(t) for t in vel_ticks if vel_lim[0] <= t <= vel_lim[1]])
 fig.colorbar(cs, cax=ax.inset_axes([1.05, 0, 0.05, 1]), label="relative density (peak = 1)")
+sns.despine(fig)
 fig.tight_layout()
 save(fig, "C main sequence density")
 

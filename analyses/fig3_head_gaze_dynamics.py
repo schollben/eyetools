@@ -413,26 +413,25 @@ for p in still_sweep:
                        for t in titles))
 
 
-def animal_lines(ax, col):
-    """One line per animal across groups (FERRET_COLORS), black = mean ± SEM over animals."""
-    for fid, g in A.dropna(subset=[col]).groupby("id"):
-        ax.plot(g.gi, g[col], marker="o", mfc="w", ms=3, lw=0.8, color=FERRET_COLORS[fid], label=f"F{fid}")
-    d = A.dropna(subset=[col]).groupby("gi")[col]
-    ax.errorbar(d.mean().index + 0.15, d.mean(), yerr=d.sem(), fmt="o", ms=4, capsize=3, color="k")
+def session_points(ax, col):
+    """One open circle per session (GROUP_COLORS), black = mean ± SD over sessions."""
+    for gi, c in enumerate(GROUP_COLORS):
+        v = S.loc[S.gi == gi, col].dropna()
+        ax.plot(np.full(len(v), gi - 0.15), v, "o", ms=2.5, mfc="w", color=c)
+        ax.errorbar(gi + 0.15, v.mean(), yerr=v.std(), fmt="o", ms=4, capsize=3, color="k")
     ax.set_xticks(range(len(titles)), titles, rotation=30)
     ax.set_xlim(-0.5, len(titles) - 0.5)
     ax.set_ylabel(LABELS[col])
 
 
 def summary_fig(col, name, lo=None, hi=None, chance=None):
-    """Per-animal values by group; gray dashes = group mean of a chance / baseline column."""
+    """Per-session values by group; gray dashes = group mean (over sessions) of a chance / baseline column."""
     fig, ax = plt.subplots(figsize=(2.4, 2.4))
-    animal_lines(ax, col)
+    session_points(ax, col)
     if chance:
-        d = A.groupby("gi")[chance].mean()
+        d = S.groupby("gi")[chance].mean()
         ax.plot(d.index, d, ls="--", color="0.6", lw=1, zorder=0)
     tick_ylim(ax, lo, hi)
-    ax.legend(fontsize=5, loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
     sns.despine(fig)
     fig.tight_layout()
     save(fig, name)
@@ -454,7 +453,7 @@ def nice(x):
     return max(m for m in (1, 2, 5) if m * e <= x) * e
 
 
-# %% A: peak head |ω| after eye-saccade onset, per animal; dashed = shuffled-onset baseline (every in-state frame as
+# %% A: peak head |ω| after eye-saccade onset, per session; dashed = shuffled-onset baseline (every in-state frame as
 # an onset: the |ω| expected if saccade timing ignored the head)
 summary_fig("omega_peak", "A peak head speed", chance="omega_base")
 
@@ -512,20 +511,19 @@ sns.despine(fig)
 fig.tight_layout()
 save(fig, "B rate vs head speed")
 
-# B summary: per-animal saccade rate in the low and high head |ω| ranges (rate_split), shared y
+# B summary: per-session saccade rate in the low and high head |ω| ranges (rate_split), shared y
 fig, axes = plt.subplots(1, len(rate_split), figsize=(1.1 * len(rate_split) + 0.3, 2.4), sharey=True)
 for k, ax in enumerate(axes):
-    animal_lines(ax, f"rsplit_{k}")
+    session_points(ax, f"rsplit_{k}")
     ax.set_title(f"head |ω| {rate_split[k][0]}-{rate_split[k][1]}°/s", fontsize=7)
     ax.set_ylabel("saccade rate (Hz)" if k == 0 else "")
 tick_ylim(axes[0], 0)
-axes[-1].legend(fontsize=5, loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
 sns.despine(fig)
 fig.tight_layout()
 save(fig, "B rate low vs high head speed")
 
 
-# %% C: gaze-shift amplitude, peak velocity and ISI distributions (pooled shifts); per-animal amplitude, rate, ISI
+# %% C: gaze-shift amplitude, peak velocity and ISI distributions (pooled shifts); per-session amplitude, rate, ISI
 # ISIs are whole frames; log-spaced bins 50 ms - 5 s with edges on half frames (as fig2).
 isi_bins = (np.unique(np.round(np.logspace(np.log10(50), np.log10(5000), 20) * FS / 1000)) - 0.5) * 1000 / FS
 figs = {k: plt.subplots(figsize=(3, 2.2)) for k in ("amp", "pkv", "isi", "rate")}
@@ -573,7 +571,7 @@ fig.tight_layout()
 save(fig, "G head share by gaze amplitude")
 
 
-# %% A + H summaries: peak eye displacement and head - eye velocity-peak lag, per animal and head bin
+# %% A + H summaries: peak eye displacement and head - eye velocity-peak lag, per session and head bin
 for b, l in enumerate(hb_lab):
     summary_fig(f"eye_peak_{b}", f"H eye peak, {l.replace('>', 'over ')}")
     summary_fig(f"lag_{b}", f"H head-eye lag, {l.replace('>', 'over ')}")

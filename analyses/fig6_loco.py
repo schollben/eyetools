@@ -11,9 +11,8 @@
 #          locomotion_v2 section 1). Head-speed coupling = Pearson r of log|ω| and log speed (how tightly locomotion
 #          drives the head), per session. Per session: coupling r and stationary |ω|.
 # - **E.** Compensatory gain by head-speed bin, stationary vs running, by group (gain as suppfig_head_stability C).
-# - **F.** Key metrics recomputed within state (stationary vs running), by group: saccade rate, compensatory gain,
-#          residual slip. (Head-speed coupling is defined across speeds: D.)
-# - **G.** Key metrics at matched speed (per speed bin), by group: saccade rate, slip, gain (from locomotion_v2
+# - **F.** Key metrics recomputed within state (stationary vs running), by group: saccade rate, residual slip. (Head-speed coupling is defined across speeds: D.)
+# - **G.** Key metrics at matched speed (per speed bin), by group: saccade rate, slip (from locomotion_v2
 #          sections 4 and 7).
 
 
@@ -70,7 +69,7 @@ outlier_sd = 5                        # robust SDs from the eye's session median
 sacc_pad = (6, 12)                    # frames masked before onset / after peak of every saccade and gaze shift
                                       # (supp fig uses (12, 20): that leaves ~0-400 running frames per session)
 nan_margin = 6                        # frames masked around eye-tracking gaps (either eye)
-gain_max_head = 180                   # deg/s: gain / slip use intersaccadic frames with head |ω| <= this (supp fig)
+gain_max_head = 180                   # deg/s: slip (F, G) uses intersaccadic frames with head |ω| <= this (supp fig)
 gain_bins = [0, 10, 20, 40, 80, 160]       # deg/s, |head velocity| on the horizontal version axis (E)
 min_frames = 120                      # frames (1 s) per session per bin (C, D, G slip)
 min_fit = 100                         # frames for a gain fit (pooled per animal x group)
@@ -82,7 +81,7 @@ min_sessions = 2                      # sessions per group for a bin to be plott
 EYE_AXIS_H = {"LE": (-0.47, -0.52, 0.71), "RE": (-0.47, 0.52, 0.71)}
 V_AXIS = np.mean([EYE_AXIS_H["LE"], EYE_AXIS_H["RE"]], 0)
 STATES = {"stat": "stationary", "run": "running"}
-METRICS = dict(sacc_rate="saccade rate (Hz)", gain="compensatory gain", slip="slip SD (deg/s)")
+METRICS = dict(sacc_rate="saccade rate (Hz)", slip="slip SD (deg/s)")
 
 groups, titles = eo_groups(Results, pool_by_eo=True, eo_bins=eo_bins, normal_ids=NORMAL_IDS)
 GROUP_COLORS = sns.color_palette("Greys", len(groups) + 1)[1:]
@@ -163,7 +162,7 @@ report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE h
 # sacc_pad[0] to peak + sacc_pad[1]), both eyes tracked and >= nan_margin frames from a tracking gap, head tracked.
 # e = horizontal version velocity (mean of LE and RE, head frame); h = head velocity on the version axis ((roll_v,
 # pitch_v, yaw_v) . mean of the two eyes' horizontal axes, vor_v2). OLS e = c + b h; gain = -b; slip = SD of e + h
-# (horizontal gaze velocity). gain and slip per state / speed bin use intersaccadic frames with |ω| <= gain_max_head
+# (horizontal gaze velocity). slip per state / speed bin (F, G) uses intersaccadic frames with |ω| <= gain_max_head
 # (as the supp figure); E bins frames by |h| instead (gain_bins, no |ω| cap). Intersaccadic frames are pooled over
 # each animal's sessions in a group before the fit (too few per session while running); fits need >= min_fit frames.
 # METHODS (F, G): saccade rate = eye-saccade onsets (df_LE + df_RE) / eye-tracked time (both eyes summed) in that
@@ -285,20 +284,20 @@ for gi, group in enumerate(groups):
         P = {k: np.concatenate([SESS[id(R)]["isi"][k] for R in group if R.id == fid]) for k in SESS[id(group[0])]["isi"]}
         a = (A.id == fid) & (A.gi == gi)
         for k_st in STATES:
-            A.loc[a, [f"gain_{k_st}", f"slip_{k_st}"]] = gain_slip(P["h"], P["e"], P["use"] & P[k_st])
+            A.loc[a, f"slip_{k_st}"] = gain_slip(P["h"], P["e"], P["use"] & P[k_st])[1]
             for i, (lo, hi) in enumerate(zip(gain_bins[:-1], gain_bins[1:])):
                 m = P[k_st] & (np.abs(P["h"]) >= lo) & (np.abs(P["h"]) < hi)
                 AG.append(dict(id=fid, gi=gi, state=k_st, bin=i, gain=gain_slip(P["h"], P["e"], m)[0], n=m.sum()))
         for i in range(len(speed_cen)):
             b = (AB.id == fid) & (AB.gi == gi) & (AB.bin == i)
-            AB.loc[b, ["gain", "slip"]] = gain_slip(P["h"], P["e"], P["use"] & (P["sb"] == i))
+            AB.loc[b, "slip"] = gain_slip(P["h"], P["e"], P["use"] & (P["sb"] == i))[1]
 AG = pd.DataFrame(AG)
 
 for gi, title in enumerate(titles):
     d = S[S.gi == gi]
     report(f"{title}: {n_str(d.n_tr.sum(), 'speed-tracked frames', d.id)} (A); running {100 * d.run_frac.mean():.0f}% "
            f"of tracked time (session mean, range {100 * d.run_frac.min():.0f}-{100 * d.run_frac.max():.0f}%); "
-           f"intersaccadic frames for gain / slip: stationary {d.n_use_stat.sum()} (median per session "
+           f"intersaccadic frames for slip: stationary {d.n_use_stat.sum()} (median per session "
            f"{d.n_use_stat.median():.0f}), running {d.n_use_run.sum()} (median per session {d.n_use_run.median():.0f}); "
            f"fits pool each animal's sessions and need >= {min_fit}")
 
@@ -317,10 +316,10 @@ NEV = dict(run_frac=("n_tr", "speed-tracked frames", "no speed tracked"),
            w_rest=("n_rest", "stationary frames", "no stationary frame with the head tracked"),
            **{f"sacc_rate_{k}": (f"n_sacc_rate_{k}", "saccades", f"< {min_time:g} s eye-tracked, {st}")
               for k, st in STATES.items()},
-           **{f"{m}_{k}": (f"n_use_{k}", "intersaccadic frames", f"no frames, or < {min_fit} pooled over the animal's sessions")
-              for m in ("gain", "slip") for k in STATES})
+           **{f"slip_{k}": (f"n_use_{k}", "intersaccadic frames", f"no frames, or < {min_fit} pooled over the animal's sessions")
+              for k in STATES})
 
-# METHODS: group effect on per-session values (gain / slip: per-animal fits pooling an animal's sessions in a
+# METHODS: group effect on per-session values (slip: per-animal fits pooling an animal's sessions in a
 # group): linear mixed model, measure ~ C(group) with a random intercept per animal; p = likelihood-ratio test vs
 # intercept-only (ML fits, chi2, df = groups - 1), Holm-corrected within each family. Linear trend (measure ~ group
 # index) reported alongside.
@@ -338,7 +337,7 @@ def lmm_lr(d, col, fixed, null="1"):
 
 
 def entering(col):
-    """Sessions (rows of S) behind the animal values of col; gain / slip pool frames over an animal's sessions."""
+    """Sessions (rows of S) behind the animal values of col; slip pools frames over an animal's sessions."""
     if col in S:
         return S[S[col].notna()]
     cells = set(zip(A.id[A[col].notna()], A.gi[A[col].notna()]))
@@ -346,7 +345,7 @@ def entering(col):
 
 
 def describe(col):
-    """One line per group: mean ± SD over sessions (gain / slip: over animals), with the events / sessions / animals
+    """One line per group: mean ± SD over sessions (slip: over animals), with the events / sessions / animals
     behind it; returns the totals."""
     n_col, unit, why = NEV[col]
     d, s = (S if col in S else A).dropna(subset=[col]), entering(col)
@@ -359,7 +358,7 @@ def describe(col):
 
 
 report("\n=== group comparisons on per-session values (LMM, animal random intercept: sessions nested in animals); "
-       "gain / slip on per-animal fits ===")
+       "slip on per-animal fits ===")
 for fam, cols in families.items():
     report(f"--- {fam}")
     res = []
@@ -416,18 +415,17 @@ for (m, b_run, _, b_g, _, _, nl, tot), pr, pg, px in zip(res, *ph):
     report(f"{METRICS[m]} ({nl} animal x group x state values, from {tot}): running β={b_run:+.3g}, p={pr:.3g}; "
            f"group β={b_g:+.3g}/group, p={pg:.3g}; running x group p={px:.3g} (Holm)")
 
-# METHODS (G): matched speed: per-session values per speed bin below stat_max (gain / slip: per-animal fits pooling the
+# METHODS (G): matched speed: per-session values per speed bin below stat_max (slip: per-animal fits pooling the
 # animal's sessions) (long format), LMM m ~ group + C(bin), random intercept per animal; group p = LR test vs m ~ C(bin)
 # (ML, chi2 1 df), Holm over metrics; group x speed (speed bin centre as linear) tested against the additive model.
-G_METRICS = dict(sacc_rate="saccade rate (Hz)", slip="slip SD (deg/s)", gain="compensatory gain",
-                 pupil="pupil (% of session median)")
+G_METRICS = dict(sacc_rate="saccade rate (Hz)", slip="slip SD (deg/s)", pupil="pupil (% of session median)")
 G_N = dict(sacc_rate=("n_sacc_rate", "saccades"), pupil=("n_pupil", "pupil frames"),
-           slip=("n_use", "intersaccadic frames"), gain=("n_use", "intersaccadic frames"),
+           slip=("n_use", "intersaccadic frames"),
            logw=("n_w", "head-tracked frames"))
 
 
 def sb_rows(col, d):
-    """Session x speed-bin rows (SB) behind the animal x group x bin values d (rows of AB); gain / slip pool frames
+    """Session x speed-bin rows (SB) behind the animal x group x bin values d (rows of AB); slip pools frames
     over an animal's sessions."""
     cells = set(zip(d.id, d.gi, d.bin))
     m = np.array([c in cells for c in zip(SB.id, SB.gi, SB.bin)], bool) & (SB[G_N[col][0]] > 0)
@@ -437,7 +435,7 @@ def sb_rows(col, d):
 report(f"\n=== G: matched speed (bins < {stat_max} mm/s): m ~ group + speed bin ===")
 res = []
 for m in G_METRICS:
-    T = AB if m in ("gain", "slip") else SB
+    T = AB if m == "slip" else SB
     d = T[T.cen < stat_max].dropna(subset=[m])
     f_add, p_g = lmm_lr(d, m, "gi + C(bin)", "C(bin)")
     _, p_x = lmm_lr(d, m, "gi * cen + C(bin)", "gi + C(bin)")
@@ -491,8 +489,8 @@ def summary_pair(cols, name, titles_ax, ylabel, lo=None, hi=None):
 
 def bin_curves(ax, L, col, cen, colors=GROUP_COLORS, ls="-", label=True, lab=None, edges=speed_edges):
     """Mean ± SD over sessions of per-session values per bin (L = session x bin rows), per group; bins with
-    >= min_sessions sessions. gain / slip (per-animal fits, L = AB): mean ± SEM over animals, >= min_animals animals."""
-    per_animal = col in ("gain", "slip")
+    >= min_sessions sessions. slip (per-animal fits, L = AB): mean ± SEM over animals, >= min_animals animals."""
+    per_animal = col == "slip"
     report(f"{lab or G_METRICS[col]} per speed bin (mm/s)   (figure: "
            + (f"mean ± SEM over animals; bins with >= {min_animals} animals drawn)" if per_animal else
               f"mean ± SD over sessions; bins with >= {min_sessions} sessions drawn)"))
@@ -678,9 +676,9 @@ save(fig, "F metrics within state")
 
 
 # %% G: key metrics at matched speed
-fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.4))
-for ax, m in zip(axes, ("sacc_rate", "slip", "gain")):
-    lo, hi = bin_curves(ax, AB if m in ("gain", "slip") else SB, m, np.log10(speed_cen))
+fig, axes = plt.subplots(1, 2, figsize=(4.8, 2.4))
+for ax, m in zip(axes, ("sacc_rate", "slip")):
+    lo, hi = bin_curves(ax, AB if m == "slip" else SB, m, np.log10(speed_cen))
     ax.axvline(np.log10(stat_max), ls=":", color="0.6", lw=0.8)
     log_xticks(ax, 1, np.log10(speed_edges[-1]))
     ax.set_ylabel(G_METRICS[m])

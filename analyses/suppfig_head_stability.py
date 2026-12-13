@@ -39,7 +39,7 @@ with open("./analyses/results.pkl", "rb") as f:
 # SETTINGS
 SAVE_FIGS = True                      # figures + stats file
 eo_bins = EO_BINS                     # EO groups to compare
-state = "stationary"                  # "stationary" or "all": frames used
+state = "all"                         # "stationary" or "all": frames used
 EXCLUDE = ((757, 2), (757, 3))        # (id, EO): LE horizontal tracking jitter, RE untracked
 EXCLUDE_HEAD = ((402, 4),)            # (id, EO): head-pose flips
 EXCLUDE_GEOM = ("session_2025-06-29_ferret_753_EyeCameras_P31_EO3_analyzable_output",    # bad skull reference geometry

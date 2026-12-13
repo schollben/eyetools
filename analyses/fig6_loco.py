@@ -4,12 +4,12 @@
 # Earlier Results sections point here: "trends persist when conditioned on locomotion speed and state (Fig 6)".
 #
 # - **A.** Distributions of locomotion speed, by group. Summary: fraction of time running, median speed.
-# - **B.** Maximum speed (what kits can do) vs median running speed (what they choose to do), per animal
+# - **B.** Maximum speed (what kits can do) vs median running speed (what they choose to do), per session
 #          (from locomotion_v2 section 3).
 # - **C.** Pupil size vs locomotion speed, by group (pupil cleaning from pupil_v2). Summary: running - stationary.
-# - **D.** Head |ω| vs body speed while moving: conditional 2D histogram, linear axes, by group (from locomotion_v2
-#          section 1). Head-speed coupling = Pearson r of log|ω| and log speed (how tightly locomotion drives the
-#          head), per session. Per animal: coupling r and stationary |ω|.
+# - **D.** Head |ω| vs body speed: conditional 2D histogram + median per speed bin, log-log axes, by group (from
+#          locomotion_v2 section 1). Head-speed coupling = Pearson r of log|ω| and log speed (how tightly locomotion
+#          drives the head), per session. Per session: coupling r and stationary |ω|.
 # - **E.** Compensatory gain by head-speed bin, stationary vs running, by group (gain as suppfig_head_stability C).
 # - **F.** Key metrics recomputed within state (stationary vs running), by group: saccade rate, compensatory gain,
 #          residual slip. (Head-speed coupling is defined across speeds: D.)
@@ -47,7 +47,10 @@ SAVE_FIGS = True                      # figures + stats file
 eo_bins = EO_BINS                     # EO groups to compare
 EXCLUDE = ((757, 2), (757, 3))        # (id, EO): LE horizontal tracking jitter, RE untracked
 EXCLUDE_HEAD = ((402, 4),)            # (id, EO): head-pose flips
-Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE + EXCLUDE_HEAD]
+EXCLUDE_GEOM = ("session_2025-06-29_ferret_753_EyeCameras_P31_EO3_analyzable_output",    # bad skull reference geometry
+                "session_2025-07-01_ferret_757_EyeCameras_P33_EO5_analyzable_output",    # (mirrored: 753 EO3, 757 EO5 not __2;
+                "session_2025-07-11_ferret_757_EyeCamera_P43_E15__1_analyzable_output")  # neither chirality: 757 EO15)
+Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE + EXCLUDE_HEAD and R.session not in EXCLUDE_GEOM]
 
 flip_eye = "LE"                       # head frame: eye + = head yaw +, gaze = yaw + eye
 speed_threshold, min_bout = 20, 30    # running_mask (mm/s, frames): running = >= 20 mm/s bout; stationary = tracked,
@@ -55,13 +58,13 @@ speed_threshold, min_bout = 20, 30    # running_mask (mm/s, frames): running = >
 yaw_jump = 10                         # deg/frame: head-pose flip; frames within 5 of one are dropped
 speed_edges = np.array([0, 25, 50, 100, 150, 200, 300, 400, 600])   # mm/s, body speed bins (C, G)
 stat_max = 300                        # mm/s: matched-speed tests use bins below this (every group has coverage)
-log_speed_edges = np.linspace(0, 3, 31)   # log10 mm/s histogram bins (A)
+log_speed_edges = np.linspace(0, 3, 31)   # log10 mm/s histogram bins (A, D 2D histogram)
+d_edges = np.arange(0, 3.01, 0.25)        # log10 mm/s bins for median |ω| (D)
 fit_lo, fit_hi = speed_threshold, 300   # mm/s: speed range of the coupling r (D; moving; every group has coverage)
 min_col = 0.002                       # D contours: speed columns with < this fraction of frames are blank
 contour_sigma = 1                     # D contours: gaussian smoothing of the 2D histogram (bins)
 sustain = 60                          # frames (0.5 s): running mean of speed for maximum speed (B)
-omega_edges = np.linspace(-0.5, 3, 36)    # log10 deg/s: |ω| floor (D)
-lin_edges = np.arange(0, 401, 10)     # mm/s and deg/s: 2D histogram of moving frames (D)
+omega_edges = np.linspace(-0.5, 3, 36)    # log10 deg/s, 2D histogram (D)
 eye_max = 15                          # deg: pupil NaN where |eye x| or |eye y| >= this (pupil_v2)
 outlier_sd = 5                        # robust SDs from the eye's session median -> pupil NaN (pupil_v2)
 sacc_pad = (6, 12)                    # frames masked before onset / after peak of every saccade and gaze shift
@@ -69,10 +72,11 @@ sacc_pad = (6, 12)                    # frames masked before onset / after peak 
 nan_margin = 6                        # frames masked around eye-tracking gaps (either eye)
 gain_max_head = 180                   # deg/s: gain / slip use intersaccadic frames with head |ω| <= this (supp fig)
 gain_bins = [0, 10, 20, 40, 80, 160]       # deg/s, |head velocity| on the horizontal version axis (E)
-min_frames = 120                      # frames (1 s) per session per bin (C, G slip)
+min_frames = 120                      # frames (1 s) per session per bin (C, D, G slip)
 min_fit = 100                         # frames for a gain fit (pooled per animal x group)
 min_time = 5.0                        # s of eye-tracked time (both eyes summed) for a rate
-min_animals = 3                       # animals per group for a bin to be plotted
+min_animals = 3                       # animals per group for a bin to be plotted (per-animal gain / slip: E, G)
+min_sessions = 2                      # sessions per group for a bin to be plotted (C, D, G rate): < 2 has no SD
 # eye axes from vor_v2 (head velocity (roll_v, pitch_v, yaw_v) projected onto each eye's horizontal axis);
 # version uses the mean of the two eyes' axes
 EYE_AXIS_H = {"LE": (-0.47, -0.52, 0.71), "RE": (-0.47, 0.52, 0.71)}
@@ -133,7 +137,8 @@ report(f"Figure 6 stats. EO groups: {', '.join(titles)}")
 report(f"running = body speed >= {speed_threshold} mm/s for >= {min_bout} frames (running_mask); "
        f"stationary = speed tracked and not running")
 report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE horizontal tracking jitter, RE untracked); "
-       f"{', '.join(f'F{i} EO{e}' for i, e in EXCLUDE_HEAD)} (head-pose flips)")
+       f"{', '.join(f'F{i} EO{e}' for i, e in EXCLUDE_HEAD)} (head-pose flips); "
+       f"F753 EO3, F757 EO5 (P33_EO5, not __2), F757 EO15 (bad skull reference geometry)")
 
 
 # %% per-session values
@@ -149,7 +154,9 @@ report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE h
 # |eye x| or |eye y| >= eye_max deg, or > outlier_sd robust SDs from the session median; eyes with < 60 s valid
 # dropped). pupil per speed bin = mean over valid frames (>= min_frames); pupil_dil = mean running - mean stationary.
 # METHODS (D): log|ω| = log10 head |ω| (|ω| < 0.3 deg/s counted at 0.3); log speed = log10 body speed (< 1 mm/s
-# counted at 1). w_r (head-speed coupling) = per-session Pearson r of log|ω| and log speed, frames with speed in
+# counted at 1). 2D histogram of log speed x log|ω| per session (fraction of frames), averaged over sessions and
+# normalized within each speed column (distribution of |ω| at each speed). Median log|ω| per session x d_edges bin
+# (>= min_frames). w_r (head-speed coupling) = per-session Pearson r of log|ω| and log speed, frames with speed in
 # [fit_lo, fit_hi); symmetric (neither variable treated as dependent); lower = head motion less tied to locomotion.
 # w_rest = median |ω| over stationary frames (deg/s).
 # METHODS (E-G): intersaccadic frames = not within sacc_pad of any eye saccade or gaze shift of either eye (onset -
@@ -161,7 +168,7 @@ report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE h
 # each animal's sessions in a group before the fit (too few per session while running); fits need >= min_fit frames.
 # METHODS (F, G): saccade rate = eye-saccade onsets (df_LE + df_RE) / eye-tracked time (both eyes summed) in that
 # state or speed bin (>= min_time s).
-SESS, rows, SB = {}, [], []
+SESS, rows, SB, DW = {}, [], [], []
 for gi, (group, title) in enumerate(zip(groups, titles)):
     for R in group:
         n = len(R.yaw)
@@ -205,11 +212,16 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         ok_w = np.isfinite(omega) & ok_s
         lw = np.log10(np.maximum(omega, 10 ** omega_edges[0]))
         ls = np.log10(np.maximum(s, 1))
-        mv = ok_w & (s >= speed_threshold)
-        h2 = np.histogram2d(s[mv], omega[mv], [lin_edges, lin_edges])[0] / max(mv.sum(), 1)
+        h2 = np.histogram2d(np.clip(ls[ok_w], log_speed_edges[0], log_speed_edges[-1]),
+                            np.clip(lw[ok_w], omega_edges[0], omega_edges[-1]), [log_speed_edges, omega_edges])[0] / ok_w.sum()
+        db = np.digitize(ls, d_edges) - 1
+        for i in range(len(d_edges) - 1):
+            if (ok_w & (db == i)).sum() >= min_frames:
+                DW.append(dict(id=R.id, gi=gi, sess=row["sess"], bin=i, logw=np.median(lw[ok_w & (db == i)]),
+                               n_w=(ok_w & (db == i)).sum()))
         k = ok_w & (s >= fit_lo) & (s < fit_hi)
         row.update(w_rest=np.median(omega[ok_w & ST["stat"]]), w_r=np.corrcoef(ls[k], lw[k])[0, 1])
-        row.update(n_mv=mv.sum(), n_wr=k.sum(), n_rest=(ok_w & ST["stat"]).sum())
+        row.update(n_w=ok_w.sum(), n_wr=k.sum(), n_rest=(ok_w & ST["stat"]).sum())
 
         # E-G: intersaccadic version vs head velocity
         sacc = np.zeros(n, bool)
@@ -253,6 +265,8 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
 
 S = pd.DataFrame(rows)
 SB = pd.DataFrame(SB)
+DW = pd.DataFrame(DW)                                                            # session x log speed bin (D)
+d_cen = (d_edges[:-1] + d_edges[1:]) / 2
 
 A = S.groupby(["id", "group", "gi"], as_index=False).mean(numeric_only=True).sort_values(["id", "gi"])
 AB = SB.groupby(["id", "gi", "bin"], as_index=False).mean(numeric_only=True)    # animal x group x speed bin
@@ -306,9 +320,10 @@ NEV = dict(run_frac=("n_tr", "speed-tracked frames", "no speed tracked"),
            **{f"{m}_{k}": (f"n_use_{k}", "intersaccadic frames", f"no frames, or < {min_fit} pooled over the animal's sessions")
               for m in ("gain", "slip") for k in STATES})
 
-# METHODS: group effect on per-animal values: linear mixed model, measure ~ C(group) with a random
-# intercept per animal; p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
-# Holm-corrected within each family. Linear trend (measure ~ group index) reported alongside.
+# METHODS: group effect on per-session values (gain / slip: per-animal fits pooling an animal's sessions in a
+# group): linear mixed model, measure ~ C(group) with a random intercept per animal; p = likelihood-ratio test vs
+# intercept-only (ML fits, chi2, df = groups - 1), Holm-corrected within each family. Linear trend (measure ~ group
+# index) reported alongside.
 families = dict(locomotion=["run_frac", "speed_med", "cap_p99", "use_run", "use_over_cap"], pupil=["pupil_dil"],
                 head_vs_speed=["w_r", "w_rest"],
                 **{f"within_{st}": [f"{m}_{k}" for m in METRICS] for k, st in STATES.items()})
@@ -331,9 +346,10 @@ def entering(col):
 
 
 def describe(col):
-    """One line per group: mean ± SD over animals, with the events / sessions / animals behind it; returns the totals."""
+    """One line per group: mean ± SD over sessions (gain / slip: over animals), with the events / sessions / animals
+    behind it; returns the totals."""
     n_col, unit, why = NEV[col]
-    d, s = A.dropna(subset=[col]), entering(col)
+    d, s = (S if col in S else A).dropna(subset=[col]), entering(col)
     for gi, (group, t) in enumerate(zip(groups, titles)):
         k = len(group) - (s.gi == gi).sum()
         report(f"    {t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g}   "
@@ -342,22 +358,24 @@ def describe(col):
     return n_str(s[n_col].sum(), unit, s.id)
 
 
-report("\n=== group comparisons on per-animal values (LMM, animal random intercept) ===")
+report("\n=== group comparisons on per-session values (LMM, animal random intercept: sessions nested in animals); "
+       "gain / slip on per-animal fits ===")
 for fam, cols in families.items():
     report(f"--- {fam}")
     res = []
     for col in cols:
-        d = A.dropna(subset=[col])
+        d = (S if col in S else A).dropna(subset=[col])
         _, p_grp = lmm_lr(d, col, "C(gi)")
         trend, p_tr = lmm_lr(d, col, "gi")
         res.append((col, p_grp, trend.params["gi"], p_tr))
     p_grp_h = multipletests([r[1] for r in res], method="holm")[1]
     p_tr_h = multipletests([r[3] for r in res], method="holm")[1]
     for (col, _, b, _), pg, pt in zip(res, p_grp_h, p_tr_h):
-        report(f"{LABELS[col]}   (mean ± SD over animals)")
+        report(f"{LABELS[col]}   (mean ± SD over {'sessions' if col in S else 'animals'})")
         tot = describe(col)
-        report(f"    LMM on {A[col].notna().sum()} animal x group values (mean of each animal's sessions in a group, or one "
-               f"fit pooling them), from {tot}")
+        report(f"    LMM on per-session values (animal random intercept), from {tot}" if col in S else
+               f"    LMM on {A[col].notna().sum()} animal x group values (one fit pooling the animal's sessions in a "
+               f"group), from {tot}")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
 
 # METHODS (E): gain at matched head speed, stationary vs running: per-animal gain per |h| bin and state (long format),
@@ -398,13 +416,14 @@ for (m, b_run, _, b_g, _, _, nl, tot), pr, pg, px in zip(res, *ph):
     report(f"{METRICS[m]} ({nl} animal x group x state values, from {tot}): running β={b_run:+.3g}, p={pr:.3g}; "
            f"group β={b_g:+.3g}/group, p={pg:.3g}; running x group p={px:.3g} (Holm)")
 
-# METHODS (G): matched speed: per-animal values per speed bin below stat_max (long format), LMM m ~ group + C(bin),
-# random intercept per animal; group p = LR test vs m ~ C(bin) (ML, chi2 1 df), Holm over metrics; group x speed
-# (speed bin centre as linear) tested against the additive model.
+# METHODS (G): matched speed: per-session values per speed bin below stat_max (gain / slip: per-animal fits pooling the
+# animal's sessions) (long format), LMM m ~ group + C(bin), random intercept per animal; group p = LR test vs m ~ C(bin)
+# (ML, chi2 1 df), Holm over metrics; group x speed (speed bin centre as linear) tested against the additive model.
 G_METRICS = dict(sacc_rate="saccade rate (Hz)", slip="slip SD (deg/s)", gain="compensatory gain",
                  pupil="pupil (% of session median)")
 G_N = dict(sacc_rate=("n_sacc_rate", "saccades"), pupil=("n_pupil", "pupil frames"),
-           slip=("n_use", "intersaccadic frames"), gain=("n_use", "intersaccadic frames"))
+           slip=("n_use", "intersaccadic frames"), gain=("n_use", "intersaccadic frames"),
+           logw=("n_w", "head-tracked frames"))
 
 
 def sb_rows(col, d):
@@ -418,14 +437,16 @@ def sb_rows(col, d):
 report(f"\n=== G: matched speed (bins < {stat_max} mm/s): m ~ group + speed bin ===")
 res = []
 for m in G_METRICS:
-    d = AB[AB.cen < stat_max].dropna(subset=[m])
+    T = AB if m in ("gain", "slip") else SB
+    d = T[T.cen < stat_max].dropna(subset=[m])
     f_add, p_g = lmm_lr(d, m, "gi + C(bin)", "C(bin)")
     _, p_x = lmm_lr(d, m, "gi * cen + C(bin)", "gi + C(bin)")
-    r = sb_rows(m, d)
-    res.append((m, f_add.params["gi"], p_g, p_x, len(d), n_str(r[G_N[m][0]].sum(), G_N[m][1], r.drop_duplicates("sess").id)))
-for (m, b, _, p_x, nn, tot), pg in zip(res, multipletests([r[2] for r in res], method="holm")[1]):
-    report(f"{G_METRICS[m]} ({nn} animal x group x speed-bin values, from {tot}): group β={b:+.3g}/group, p={pg:.3g} "
-           f"(Holm); group x speed p={p_x:.3g}")
+    r = sb_rows(m, d) if T is AB else d
+    res.append((m, f_add.params["gi"], p_g, p_x, len(d), n_str(r[G_N[m][0]].sum(), G_N[m][1], r.drop_duplicates("sess").id),
+                "animal x group" if T is AB else "session"))
+for (m, b, _, p_x, nn, tot, unit), pg in zip(res, multipletests([r[2] for r in res], method="holm")[1]):
+    report(f"{G_METRICS[m]} ({nn} {unit} x speed-bin values, animal random intercept, from {tot}): group β={b:+.3g}/group, "
+           f"p={pg:.3g} (Holm); group x speed p={p_x:.3g}")
 
 
 # %% plotting helpers
@@ -468,19 +489,23 @@ def summary_pair(cols, name, titles_ax, ylabel, lo=None, hi=None):
     save(fig, name)
 
 
-def bin_curves(ax, L, col, cen, colors=GROUP_COLORS, ls="-", label=True):
-    """Mean ± SEM over animals of per-animal values per bin, per group; bins with >= min_animals animals."""
-    report(f"{G_METRICS[col]} per speed bin (mm/s)   (figure: mean ± SEM over animals; bins with >= {min_animals} "
-           f"animals drawn)")
+def bin_curves(ax, L, col, cen, colors=GROUP_COLORS, ls="-", label=True, lab=None, edges=speed_edges):
+    """Mean ± SD over sessions of per-session values per bin (L = session x bin rows), per group; bins with
+    >= min_sessions sessions. gain / slip (per-animal fits, L = AB): mean ± SEM over animals, >= min_animals animals."""
+    per_animal = col in ("gain", "slip")
+    report(f"{lab or G_METRICS[col]} per speed bin (mm/s)   (figure: "
+           + (f"mean ± SEM over animals; bins with >= {min_animals} animals drawn)" if per_animal else
+              f"mean ± SD over sessions; bins with >= {min_sessions} sessions drawn)"))
     vals = []
     for gi, (t, c) in enumerate(zip(titles, colors)):
         g = L[L.gi == gi].dropna(subset=[col]).groupby("bin")[col]
-        mu, se, nn = g.mean(), g.sem(), g.count()
-        k = nn[nn >= min_animals].index
+        mu, se, nn = g.mean(), g.sem() if per_animal else g.std(), g.count()
+        k = nn[nn >= (min_animals if per_animal else min_sessions)].index
         parts = []
         for i in k:
-            r = sb_rows(col, L[(L.gi == gi) & (L.bin == i)].dropna(subset=[col]))
-            parts.append(f"{speed_edges[i]:g}-{speed_edges[i + 1]:g}: "
+            r = L[(L.gi == gi) & (L.bin == i)].dropna(subset=[col])
+            r = sb_rows(col, r) if per_animal else r
+            parts.append(f"{edges[i]:.3g}-{edges[i + 1]:.3g}: "
                          f"{n_str(r[G_N[col][0]].sum(), G_N[col][1], r.drop_duplicates('sess').id)}")
         report(f"    {t}: " + (", ".join(parts) or "none drawn"))
         ax.plot(cen[k], mu[k], color=c, marker="o", ms=3, mfc="w", lw=1, ls=ls, label=t if label else None)
@@ -502,6 +527,11 @@ def log_xticks(ax):
     ax.set_xlim(log_speed_edges[0], log_speed_edges[-1])
     log_ticks(ax.xaxis, log_speed_edges[0], log_speed_edges[-1])
     ax.set_xlabel("body speed (mm/s)")
+
+
+def log_yticks(ax, lo=omega_edges[0], hi=omega_edges[-1]):
+    ax.set_ylim(lo, hi)
+    log_ticks(ax.yaxis, lo, hi)
 
 
 # %% A: speed distributions (session-normalized, averaged over sessions); per-session running fraction, median speed
@@ -531,7 +561,7 @@ summary_fig("use_over_cap", "B median over maximum speed", 0)
 
 # %% C: pupil vs speed
 fig, ax = plt.subplots(figsize=(2.8, 2.4))
-lo, hi = bin_curves(ax, AB, "pupil", speed_cen)
+lo, hi = bin_curves(ax, SB, "pupil", speed_cen)
 ax.axhline(100, color="0.8", lw=0.5)
 ax.set_xlim(0, speed_edges[-1])
 ax.set_xlabel("body speed (mm/s)")
@@ -544,11 +574,13 @@ save(fig, "C pupil vs speed")
 summary_fig("pupil_dil", "C pupil running minus stationary", ref_line=0)
 
 
-# %% D: head |ω| vs speed while moving: contours of the conditional 2D histogram per group + per-session coupling r
-# METHODS (D contours): moving frames only (speed >= speed_threshold), linear 10 mm/s x 10 deg/s bins, each
-# session's histogram a fraction of its moving frames; averaged over sessions, columns (speed bins) with < min_col of
-# frames blanked, each column normalized to sum 1, smoothed (gaussian, contour_sigma bins); filled contours at 10-90%
-# of the largest value over all groups (same levels in every panel). Last panel: w_r per session, mean ± SD over sessions.
+# %% D: head |ω| vs speed: contours of the conditional 2D histogram per group + median per speed bin + per-session
+# coupling r
+# METHODS (D contours): log-log bins (log_speed_edges x omega_edges), each session's histogram a fraction of its
+# speed- and head-tracked frames; averaged over sessions, columns (speed bins) with < min_col of frames blanked, each
+# column normalized to sum 1, smoothed (gaussian, contour_sigma bins); filled contours at 10-90% of the largest value
+# over all groups (same levels in every panel). Median panel: per-session median log|ω| per d_edges bin, mean ± SD over
+# sessions. Last panel: w_r per session, mean ± SD over sessions.
 HC = []
 for group in groups:
     H = np.mean([SESS[id(R)]["h2"] for R in group], 0)
@@ -557,22 +589,27 @@ for group in groups:
     H[col[:, 0] < min_col] = np.nan
     HC.append(H)
 levels = np.linspace(0.1, 0.9, 5) * np.nanmax(HC)
-report(f"D contours (moving frames, speed >= {speed_threshold} mm/s; session histograms averaged):")
+report("D contours (speed- and head-tracked frames; session histograms averaged):")
 for gi, title in enumerate(titles):
-    report(f"    {title}: {n_str(S.n_mv[S.gi == gi].sum(), 'moving frames', S.id[S.gi == gi])}")
-xc = (lin_edges[:-1] + lin_edges[1:]) / 2
-fig, axes = plt.subplots(1, len(groups) + 1, figsize=(2.2 * (len(groups) + 1), 2.4), layout="constrained")
-for ax in axes[1:-1]:
+    report(f"    {title}: {n_str(S.n_w[S.gi == gi].sum(), 'head-tracked frames', S.id[S.gi == gi])}")
+xc_s, yc_w = (log_speed_edges[:-1] + log_speed_edges[1:]) / 2, (omega_edges[:-1] + omega_edges[1:]) / 2
+fig, axes = plt.subplots(1, len(groups) + 2, figsize=(2.2 * (len(groups) + 2), 2.4), layout="constrained")
+for ax in axes[1:len(groups)]:
     ax.sharey(axes[0])
     ax.tick_params(labelleft=False)
 for gi, (ax, H, title) in enumerate(zip(axes, HC, titles)):
-    cf = ax.contourf(xc, xc, H.T, levels=np.r_[levels, np.nanmax(HC)], cmap="Greys")
-    ax.contour(xc, xc, H.T, levels=levels, colors="k", linewidths=0.5)
+    cf = ax.contourf(xc_s, yc_w, H.T, levels=np.r_[levels, np.nanmax(HC)], cmap="Greys")
+    ax.contour(xc_s, yc_w, H.T, levels=levels, colors="k", linewidths=0.5)
     ax.set_title(title, fontsize=7)
-    ax.set_xlim(0, lin_edges[-1])
-    ax.set_ylim(0, lin_edges[-1])
-    ax.set_xlabel("body speed (mm/s)")
-fig.colorbar(cf, ax=axes[:-1], label="fraction of frames per |ω| bin", format="%.2f", shrink=0.8)
+fig.colorbar(cf, ax=axes[:len(groups)], label="fraction of frames per |ω| bin", format="%.2f", shrink=0.8)
+lo, hi = bin_curves(axes[-2], DW, "logw", d_cen, lab="median head |ω| (log10 deg/s)", edges=10 ** d_edges)
+axes[-2].set_title("median per speed bin", fontsize=7)
+axes[-2].legend(fontsize=6, frameon=False)
+for ax in axes[:-1]:
+    log_xticks(ax)
+log_yticks(axes[0])
+pad = 0.05 * (hi - lo)
+log_yticks(axes[-2], lo - pad, hi + pad)
 ax = axes[-1]
 for gi, c in enumerate(GROUP_COLORS):
     v = S.loc[S.gi == gi, "w_r"].dropna()
@@ -645,7 +682,7 @@ save(fig, "F metrics within state")
 # %% G: key metrics at matched speed
 fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.4))
 for ax, m in zip(axes, ("sacc_rate", "slip", "gain")):
-    lo, hi = bin_curves(ax, AB, m, speed_cen)
+    lo, hi = bin_curves(ax, AB if m in ("gain", "slip") else SB, m, speed_cen)
     ax.axvline(stat_max, ls=":", color="0.6", lw=0.8)
     ax.set_xlim(0, speed_edges[-1])
     ax.set_xlabel("body speed (mm/s)")

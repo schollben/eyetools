@@ -523,10 +523,10 @@ def log_ticks(axis, lo, hi):
     axis.set_ticks(v[(v >= lo) & (v <= hi)], minor=True)
 
 
-def log_xticks(ax):
-    ax.set_xlim(log_speed_edges[0], log_speed_edges[-1])
-    log_ticks(ax.xaxis, log_speed_edges[0], log_speed_edges[-1])
-    ax.set_xlabel("body speed (mm/s)")
+def log_xticks(ax, lo=log_speed_edges[0], hi=log_speed_edges[-1], label="body speed (mm/s)"):
+    ax.set_xlim(lo, hi)
+    log_ticks(ax.xaxis, lo, hi)
+    ax.set_xlabel(label)
 
 
 def log_yticks(ax, lo=omega_edges[0], hi=omega_edges[-1]):
@@ -561,10 +561,9 @@ summary_fig("use_over_cap", "B median over maximum speed", 0)
 
 # %% C: pupil vs speed
 fig, ax = plt.subplots(figsize=(2.8, 2.4))
-lo, hi = bin_curves(ax, SB, "pupil", speed_cen)
+lo, hi = bin_curves(ax, SB, "pupil", np.log10(speed_cen))
 ax.axhline(100, color="0.8", lw=0.5)
-ax.set_xlim(0, speed_edges[-1])
-ax.set_xlabel("body speed (mm/s)")
+log_xticks(ax, 1, np.log10(speed_edges[-1]))
 ax.set_ylabel("pupil (% of session median)")
 tick_ylim(ax, lo, hi)
 ax.legend(fontsize=6, frameon=False)
@@ -643,12 +642,11 @@ for gi, (ax, title) in enumerate(zip(axes, titles)):
             parts.append(f"{gain_bins[i]}-{gain_bins[i + 1]}: "
                          f"{n_str(a.n.sum(), 'intersaccadic frames', S.id[(S.gi == gi) & S.id.isin(a.id)])}")
         report(f"    {title}, {st}: " + (", ".join(parts) or "none drawn"))
-        ax.plot(gain_cen[kk], mu[kk], color=LOCO_COLORS[st], marker="o", ms=3, mfc="w", lw=1, label=st)
-        ax.fill_between(gain_cen[kk], (mu - se)[kk], (mu + se)[kk], color=LOCO_COLORS[st], alpha=0.2, lw=0)
+        ax.plot(np.log10(gain_cen[kk]), mu[kk], color=LOCO_COLORS[st], marker="o", ms=3, mfc="w", lw=1, label=st)
+        ax.fill_between(np.log10(gain_cen[kk]), (mu - se)[kk], (mu + se)[kk], color=LOCO_COLORS[st], alpha=0.2, lw=0)
         vals += [(mu - se)[kk].min(), (mu + se)[kk].max()]
     ax.set_title(title, fontsize=7)
-    ax.set_xlabel("|head velocity| (deg/s)")
-    ax.set_xlim(0, gain_bins[-1])
+    log_xticks(ax, 0, np.log10(gain_bins[-1]), "|head velocity| (deg/s)")
 axes[0].set_ylabel("compensatory gain")
 tick_ylim(axes[0], min(0, np.nanmin(vals)), np.nanmax(vals))
 axes[0].legend(fontsize=6, frameon=False)
@@ -682,10 +680,9 @@ save(fig, "F metrics within state")
 # %% G: key metrics at matched speed
 fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.4))
 for ax, m in zip(axes, ("sacc_rate", "slip", "gain")):
-    lo, hi = bin_curves(ax, AB if m in ("gain", "slip") else SB, m, speed_cen)
-    ax.axvline(stat_max, ls=":", color="0.6", lw=0.8)
-    ax.set_xlim(0, speed_edges[-1])
-    ax.set_xlabel("body speed (mm/s)")
+    lo, hi = bin_curves(ax, AB if m in ("gain", "slip") else SB, m, np.log10(speed_cen))
+    ax.axvline(np.log10(stat_max), ls=":", color="0.6", lw=0.8)
+    log_xticks(ax, 1, np.log10(speed_edges[-1]))
     ax.set_ylabel(G_METRICS[m])
     tick_ylim(ax, 0, hi)
 axes[0].legend(fontsize=6, frameon=False)

@@ -73,7 +73,7 @@ bars = {"pos": (20, 40, "deg"), "vel": (100, 100, "deg/s")}   # scale bar sizes:
 bar_ms = 250
 head_vel_bins = np.arange(0, 650, 100)   # deg/s, 4D bins
 min_bin_sess = 3                      # min sessions for a 4D binned mean to be drawn
-min_fit = 10                          # min saccades for a session's eye-vs-head velocity slope
+min_fit = 10                          # min saccades for a session's eye-vs-head velocity rho
 # E, F
 # PSCR: after a forward saccade ends (position peak), the run of eye velocity against the saccade that starts
 # within pscr_start frames; ends when eye velocity turns back, at the next saccade onset (same eye) or at pscr_max.
@@ -302,8 +302,8 @@ for group, title in zip(groups, titles):
 # METHODS (B-D, as eye_head_v2's per-session cell): eye saccades in turns, clean, with the head (>= min_ev, else NaN).
 # cr_peak_vel = median most-negative eye velocity in the pscr_win frames after the saccade (counter-rotation);
 # pscr_gain = median of mean eye / mean head velocity over that window (head > 30 deg/s), -1 = full compensation;
-# pct_eye_in_turn = % of eye saccades in turns; sacc_vel_slope / cr_vel_slope = OLS slope of peak saccadic / peak
-# counter-rotation eye velocity on peak head velocity (>= min_fit saccades).
+# pct_eye_in_turn = % of eye saccades in turns; sacc_vel_rho / cr_vel_rho = Spearman rho of peak saccadic / peak
+# counter-rotation eye velocity vs peak head velocity (>= min_fit saccades).
 # METHODS (E, F): pscr_ratio / ring_ratio = median PSCR amplitude / saccade amplitude (forward / head-still
 # saccades, >= min_n); slip / slip_frac = median slip (deg/s) / slip fraction over forward saccades with head yaw v
 # in hv_range (>= min_n). Binned values:
@@ -340,9 +340,9 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
                    slip_frac=h.slip_frac.median() if h.slip_frac.notna().sum() >= min_n else np.nan,
                    pscr_ratio=(P.pscr_amp / P.amp).median() if len(P) >= min_n else np.nan,
                    ring_ratio=(rg.pscr_amp / rg.amp).median() if len(rg) >= min_n else np.nan)
-        for name, yc in (("sacc_vel_slope", "eye_sacc_vel"), ("cr_vel_slope", "eye_cr_vel")):
+        for name, yc in (("sacc_vel_rho", "eye_sacc_vel"), ("cr_vel_rho", "eye_cr_vel")):
             d = pscr_sacc.dropna(subset=["head_peak_vel", yc])
-            row[name] = np.polyfit(d.head_peak_vel, d[yc], 1)[0] if len(d) >= min_fit else np.nan
+            row[name] = spearmanr(d.head_peak_vel, d[yc])[0] if len(d) >= min_fit else np.nan
             row[f"n_{name}"] = len(d)
         for name, col, d, by, edges in (("hslip", "slip", P, "head_v", head_v_bins), ("aamp", "pscr_amp", P, "amp", amp_bins),
                                         ("aring", "pscr_amp", rg, "amp", amp_bins)):
@@ -354,7 +354,7 @@ S = pd.DataFrame(rows)
 
 LABELS = dict(turn_rate="turns per min", pct_eye_in_turn="eye saccades in turns (%)",
               pscr_gain="PSCR gain (eye / head velocity)", cr_peak_vel="counter-rotation peak velocity (deg/s)",
-              sacc_vel_slope="saccade lobe vs head velocity (slope)", cr_vel_slope="counter-rotation vs head velocity (slope)",
+              sacc_vel_rho="saccade lobe vs head velocity (ρ)", cr_vel_rho="counter-rotation vs head velocity (ρ)",
               pscr_ratio="PSCR / saccade amplitude", ring_ratio="head-still PSCR / saccade amplitude",
               slip=f"gaze slip during PSCR (deg/s), head {hv_range[0]}-{hv_range[1]}°/s",
               slip_frac=f"slip / head velocity, head {hv_range[0]}-{hv_range[1]}°/s")
@@ -362,8 +362,8 @@ LABELS = dict(turn_rate="turns per min", pct_eye_in_turn="eye saccades in turns 
 why_ev = f"< {min_ev} clean with-head eye saccades in turns"
 NEV = dict(turn_rate=("n_turns", "turns", ""), pct_eye_in_turn=("n_e", "eye saccades", "no eye saccade"),
            pscr_gain=("n_pscr_gain", "eye saccades", why_ev), cr_peak_vel=("n_cr_peak_vel", "eye saccades", why_ev),
-           sacc_vel_slope=("n_sacc_vel_slope", "eye saccades", f"< {min_fit} clean with-head eye saccades in turns"),
-           cr_vel_slope=("n_cr_vel_slope", "eye saccades", f"< {min_fit} clean with-head eye saccades in turns"),
+           sacc_vel_rho=("n_sacc_vel_rho", "eye saccades", f"< {min_fit} clean with-head eye saccades in turns"),
+           cr_vel_rho=("n_cr_vel_rho", "eye saccades", f"< {min_fit} clean with-head eye saccades in turns"),
            slip=("n_slip", "forward saccades", f"< {min_n} PSCRs with head {hv_range[0]}-{hv_range[1]}°/s"),
            slip_frac=("n_slip_frac", "forward saccades", f"< {min_n} PSCRs with head {hv_range[0]}-{hv_range[1]}°/s"),
            pscr_ratio=("n_pscr_ratio", "forward saccades", f"< {min_n} forward saccades in turns"),
@@ -373,7 +373,7 @@ NEV = dict(turn_rate=("n_turns", "turns", ""), pct_eye_in_turn=("n_e", "eye sacc
 # intercept per animal (sessions nested in animals); p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
 # Holm-corrected within each family. Linear trend (measure ~ group index) reported alongside.
 families = dict(turns=["turn_rate", "pct_eye_in_turn"],
-                pscr=["pscr_gain", "cr_peak_vel", "sacc_vel_slope", "cr_vel_slope"],
+                pscr=["pscr_gain", "cr_peak_vel", "sacc_vel_rho", "cr_vel_rho"],
                 pscr_vs_saccade=["pscr_ratio"], slip=["slip", "slip_frac"], ringing_control=["ring_ratio"])
 
 
@@ -735,7 +735,7 @@ for panel, kind in (("B", "pos"), ("C", "vel")):
 # saccade lobe may be filter ringing.
 # METHODS: black = per-session mean y in 100 deg/s bins of x (head_vel_bins; bins with >= min_ev saccades), then
 # mean +- SD across sessions (bins with >= min_bin_sess sessions). Population stats over pooled saccades (panel: n,
-# Spearman rho, OLS slope; stats file also Pearson r) are effect sizes only (tests use per-session slopes). Saccade-lobe y limits = 0.5-99.5th percentile of all groups' saccades.
+# Spearman rho) are effect sizes only (tests use per-session rho). Saccade-lobe y limits = 0.5-99.5th percentile of all groups' saccades.
 centers = (head_vel_bins[:-1] + head_vel_bins[1:]) / 2
 for name, yc, ylab in (("counter-rotation", "eye_cr_vel", "peak negative eye velocity (deg/s)"),
                        ("saccade lobe", "eye_sacc_vel", "peak saccadic eye velocity (deg/s)")):
@@ -764,12 +764,9 @@ for name, yc, ylab in (("counter-rotation", "eye_cr_vel", "peak negative eye vel
         mb[n < min_bin_sess] = np.nan   # bins backed by too few sessions are not drawn
         ax.scatter(x, y, s=1, alpha=0.2, facecolor="white", edgecolor="k")
         ax.errorbar(centers, mb, yerr=se, fmt="o-", ms=3, lw=1, capsize=2, color="k")
-        r = np.corrcoef(x, y)[0, 1]
-        rho, p_rho = spearmanr(x, y)
-        b = np.polyfit(x, y, 1)[0]
-        ax.text(0.97, 0.97, f"{n_x}\nρ={rho:.2f}\nslope={b:.2f}", transform=ax.transAxes, ha="right", va="top",
-                fontsize=6)
-        report(f"{title:10s} {n_x}  Spearman rho={rho:+.3f} (p={p_rho:.2g})  Pearson r={r:+.3f}  slope={b:+.3f}")
+        rho = spearmanr(x, y)[0]
+        ax.text(0.97, 0.97, f"{n_x}\nρ={rho:.2f}", transform=ax.transAxes, ha="right", va="top", fontsize=6)
+        report(f"{title:10s} {n_x}  Spearman rho={rho:+.3f} (pooled saccades, effect size only)")
         parts = []
         for j, (cc, mm) in enumerate(zip(centers, mb)):
             k = np.isfinite(bm[:, j])
@@ -790,7 +787,7 @@ for name, yc, ylab in (("counter-rotation", "eye_cr_vel", "peak negative eye vel
     fig.tight_layout()
     save(fig, f"D {name} vs head velocity")
 
-for col in ("cr_peak_vel", "pscr_gain", "cr_vel_slope", "sacc_vel_slope"):
+for col in ("cr_peak_vel", "pscr_gain", "cr_vel_rho", "sacc_vel_rho"):
     summary_fig(col, f"D {col}")
 
 

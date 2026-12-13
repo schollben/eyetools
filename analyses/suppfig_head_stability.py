@@ -26,8 +26,7 @@ from statsmodels.stats.multitest import multipletests
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 import seaborn as sns
-from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, EO_BINS, FS, eo_groups,
-                                       unwrap_deg, eye_signal, head_signal, running_mask, set_style, save_fig)
+from analyses.helper_functions import (NORMAL_IDS, EO_BINS, FS, eo_groups, unwrap_deg, eye_signal, head_signal, running_mask, set_style, save_fig)
 set_style()
 
 with open("./analyses/results.pkl", "rb") as f:
@@ -39,7 +38,10 @@ eo_bins = EO_BINS                     # EO groups to compare
 state = "stationary"                  # "stationary" or "all": frames used
 EXCLUDE = ((757, 2), (757, 3))        # (id, EO): LE horizontal tracking jitter, RE untracked
 EXCLUDE_HEAD = ((402, 4),)            # (id, EO): head-pose flips
-Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE + EXCLUDE_HEAD]
+EXCLUDE_GEOM = ("session_2025-06-29_ferret_753_EyeCameras_P31_EO3_analyzable_output",    # bad skull reference geometry
+                "session_2025-07-01_ferret_757_EyeCameras_P33_EO5_analyzable_output",    # (mirrored: 753 EO3, 757 EO5 not __2;
+                "session_2025-07-11_ferret_757_EyeCamera_P43_E15__1_analyzable_output")  # neither chirality: 757 EO15)
+Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE + EXCLUDE_HEAD and R.session not in EXCLUDE_GEOM]
 
 flip_eye = "LE"                       # head frame: eye + = head yaw +
 speed_threshold, min_bout = 20, 30    # running_mask (mm/s, frames): stationary = not in a running bout
@@ -52,7 +54,8 @@ gain_max_head = 180                   # deg/s: B-D use intersaccadic frames with
 n_folds = 5                           # contiguous cross-validation folds (B)
 omega_edges = np.linspace(-0.5, 3, 36)   # log10 deg/s histogram bins (A)
 vel_edges = np.arange(-150, 151, 5)   # deg/s, head velocity bins (C curves)
-min_bin = 30                          # frames per bin (C curves)
+min_bin = 30                          # frames per session per bin (C curves)
+min_sessions = 2                      # sessions per group for a bin to be drawn (C curves): < 2 has no SD
 # eye axes from vor_v2 (head velocity (roll_v, pitch_v, yaw_v) projected onto each eye's horizontal / vertical axis);
 # version (mean of both eyes) uses the mean of the two eyes' axes
 EYE_AXIS = {"h": {"LE": (-0.47, -0.52, 0.71), "RE": (-0.47, 0.52, 0.71)},
@@ -72,6 +75,12 @@ def report(s=""):
     """Print a stats line and keep it for the stats text file."""
     print(s)
     stats_lines.append(s)
+
+
+def n_str(n_ev, unit, ids):
+    """Sample hierarchy 'N events / N sessions / N animals'; ids = animal id of each session."""
+    ids = list(ids)
+    return f"{n_ev:.0f} {unit} / {len(ids)} sessions / {len(set(ids))} animals"
 
 
 def save(fig, name):
@@ -99,6 +108,9 @@ def cv_r2(X, y):
 
 
 report(f"Supp figure stats. State: {state}. EO groups: {', '.join(titles)}")
+report(f"excluded sessions: {', '.join(f'F{i} EO{e}' for i, e in EXCLUDE)} (LE horizontal tracking jitter, RE untracked); "
+       f"{', '.join(f'F{i} EO{e}' for i, e in EXCLUDE_HEAD)} (head-pose flips); "
+       f"F753 EO3, F757 EO5 (P33_EO5, not __2), F757 EO15 (bad skull reference geometry)")
 
 
 # %% per-session values
@@ -144,7 +156,7 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         hist = {k: np.histogram(np.clip(np.log10(np.maximum(x, 1e-3)), omega_edges[0], omega_edges[-1]),
                                 omega_edges)[0] / max(len(x), 1) for k, x in (("all", om_st), ("isi", om_isi))}
         row = dict(id=R.id, eo=R.eo, group=title, gi=gi, om_all=np.median(om_st), om_isi=np.median(om_isi),
-                   frac_isi=isi.sum() / max(st.sum(), 1), n_use=use.sum())
+                   frac_isi=isi.sum() / max(st.sum(), 1), n_st=len(om_st), n_isi=len(om_isi), n_use=use.sum())
         if use.sum() >= min_frames:
             for k, (j, a) in B_HEAD.items():
                 row[f"r2_{k}"] = cv_r2(w[use, j], e[a][use])
@@ -159,12 +171,11 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         SESS[id(R)] = dict(hist=hist, he={a: (h[a][use], e[a][use]) for a in AXES} if use.sum() >= min_frames else None)
 
 S = pd.DataFrame(rows)
-A = S.groupby(["id", "group", "gi"], as_index=False).mean(numeric_only=True).sort_values(["id", "gi"])
 
 for gi, title in enumerate(titles):
     d = S[S.gi == gi]
-    report(f"{title}: {len(d)} sessions, {d.id.nunique()} animals; intersaccadic {100 * d.frac_isi.mean():.1f}% of "
-           f"{state} time (session mean, range {100 * d.frac_isi.min():.1f}-{100 * d.frac_isi.max():.1f}%); "
+    report(f"{title}: {n_str(d.n_st.sum(), f'{state} head-tracked frames', d.id)}; intersaccadic "
+           f"{100 * d.frac_isi.mean():.1f}% of {state} time (session mean, range {100 * d.frac_isi.min():.1f}-{100 * d.frac_isi.max():.1f}%); "
            f"{d.gain_h.notna().sum()} sessions with >= {min_frames} frames for B-D")
 
 LABELS = dict(om_all=f"median head |ω|, {state} (deg/s)", om_isi=f"median head |ω|, {state} intersaccadic (deg/s)",
@@ -173,10 +184,15 @@ LABELS = dict(om_all=f"median head |ω|, {state} (deg/s)", om_isi=f"median head 
               **{f"slip_{a}": f"{nm} slip SD (deg/s)" for a, (nm, _) in AXES.items()},
               **{f"H_{a}": f"{nm} head velocity SD (deg/s)" for a, (nm, _) in AXES.items()},
               **{f"D_{a}": f"{nm} eye velocity SD not explained by head (deg/s)" for a, (nm, _) in AXES.items()})
+# events behind each per-session value, and why a session's value is NaN (dropped)
+NEV = dict(om_all=("n_st", f"{state} head-tracked frames", f"no {state} head-tracked frames"),
+           om_isi=("n_isi", "intersaccadic frames", "no intersaccadic frames"),
+           **{c: ("n_use", "intersaccadic frames", f"< {min_frames} intersaccadic frames with head |ω| <= "
+                  f"{gain_max_head} deg/s") for c in LABELS if c not in ("om_all", "om_isi")})
 
-# METHODS: group effect on per-animal values: linear mixed model, measure ~ C(group) with a random
-# intercept per animal; p = likelihood-ratio test vs intercept-only (ML fits, chi2, df = groups - 1),
-# Holm-corrected within each family. Linear trend (measure ~ group index) reported alongside.
+# METHODS: group effect on per-session values: linear mixed model, measure ~ C(group) with a random
+# intercept per animal (sessions nested in animals); p = likelihood-ratio test vs intercept-only (ML fits, chi2,
+# df = groups - 1), Holm-corrected within each family. Linear trend (measure ~ group index) reported alongside.
 families = dict(head_speed=["om_all", "om_isi"], variance_explained=["r2_yaw", "r2_pitch"], gain=["gain_h", "gain_v"],
                 slip=["slip_h", "slip_v"], slip_parts=["H_h", "H_v", "D_h", "D_v"])
 
@@ -190,52 +206,85 @@ def lmm_lr(d, col, fixed):
 
 
 def describe(col):
-    d = A.dropna(subset=[col])
-    return "  ".join(f"{t}: {d[col][d.group == t].mean():.3g} ± {d[col][d.group == t].std():.2g} "
-                     f"(n={d[col][d.group == t].notna().sum()})" for t in titles)
+    """One line per group: mean ± SD over sessions, with the events / sessions / animals behind it; returns the totals."""
+    n_col, unit, why = NEV[col]
+    s = S[S[col].notna()]
+    for gi, (group, t) in enumerate(zip(groups, titles)):
+        k = len(group) - (s.gi == gi).sum()
+        report(f"    {t}: {s[col][s.gi == gi].mean():.3g} ± {s[col][s.gi == gi].std():.2g}   "
+               f"({n_str(s[n_col][s.gi == gi].sum(), unit, s.id[s.gi == gi])}"
+               + (f"; sessions dropped: {k} ({why})" if k else "") + ")")
+    return n_str(s[n_col].sum(), unit, s.id)
 
 
-report("\n=== group comparisons on per-animal values (LMM, animal random intercept) ===")
+report("\n=== group comparisons on per-session values (LMM, animal random intercept: sessions nested in animals) ===")
 for fam, cols in families.items():
     report(f"--- {fam}")
     res = []
     for col in cols:
-        d = A.dropna(subset=[col])
+        d = S.dropna(subset=[col])
         _, p_grp = lmm_lr(d, col, "C(gi)")
         trend, p_tr = lmm_lr(d, col, "gi")
         res.append((col, p_grp, trend.params["gi"], p_tr))
     p_grp_h = multipletests([r[1] for r in res], method="holm")[1]
     p_tr_h = multipletests([r[3] for r in res], method="holm")[1]
     for (col, _, b, _), pg, pt in zip(res, p_grp_h, p_tr_h):
-        report(f"{LABELS[col]}")
-        report(f"    {describe(col)}   (mean ± SD over animals)")
+        report(f"{LABELS[col]}   (mean ± SD over sessions)")
+        tot = describe(col)
+        report(f"    LMM on per-session values (animal random intercept), from {tot}")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")
 
 
 # %% plotting helpers
-def animal_lines(ax, col):
-    """One line per animal across groups (FERRET_COLORS), black = mean ± SEM over animals."""
-    for fid, g in A.dropna(subset=[col]).groupby("id"):
-        ax.plot(g.gi, g[col], marker="o", mfc="w", ms=3, lw=0.8, color=FERRET_COLORS[fid], label=f"F{fid}")
-    d = A.dropna(subset=[col]).groupby("gi")[col]
-    ax.errorbar(d.mean().index + 0.15, d.mean(), yerr=d.sem(), fmt="o", ms=4, capsize=3, color="k")
+def session_points(ax, col):
+    """One open circle per session (GROUP_COLORS), black = mean ± SD over sessions."""
+    for gi, c in enumerate(GROUP_COLORS):
+        v = S.loc[S.gi == gi, col].dropna()
+        ax.plot(np.full(len(v), gi - 0.15), v, "o", ms=2.5, mfc="w", color=c)
+        ax.errorbar(gi + 0.15, v.mean(), yerr=v.std(), fmt="o", ms=4, capsize=3, color="k")
     ax.set_xticks(range(len(titles)), titles, rotation=30)
     ax.set_xlim(-0.5, len(titles) - 0.5)
     ax.set_ylabel(LABELS[col])
 
 
 def summary_pair(cols, name, titles_ax, ylabel, lo=None, hi=None):
-    """Per-animal values by group, one panel per column, shared y."""
+    """Per-session values by group, one panel per column, shared y."""
     fig, axes = plt.subplots(1, len(cols), figsize=(2.2 * len(cols) + 0.6, 2.4), sharey=True)
     for ax, col, t in zip(axes, cols, titles_ax):
-        animal_lines(ax, col)
+        session_points(ax, col)
         ax.set_title(t, fontsize=7)
         ax.set_ylabel(ylabel if ax is axes[0] else "")
     tick_ylim(axes[0], lo, hi)
-    axes[-1].legend(fontsize=5, loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
     sns.despine(fig)
     fig.tight_layout()
     save(fig, name)
+
+
+def median_curves(ax, XY, edges, what):
+    """Per session, median y per bin of x (>= min_bin frames); per group, mean ± SD over sessions (bins with
+    >= min_sessions sessions). XY[g] = [(animal id, x, y) per session] of group g. Returns the drawn x and y values."""
+    cen = (edges[:-1] + edges[1:]) / 2
+    report(f"{what} (per-session median per bin with >= {min_bin} frames; mean ± SD over sessions; bins with >= "
+           f"{min_sessions} sessions drawn):")
+    xs, ys = [], []
+    for xy, title, c in zip(XY, titles, GROUP_COLORS):
+        M, N = [], []
+        for _, x, y in xy:
+            b = np.digitize(x, edges) - 1
+            n_b = np.array([(b == i).sum() for i in range(len(cen))])
+            M.append([np.median(y[b == i]) if n_b[i] >= min_bin else np.nan for i in range(len(cen))])
+            N.append(np.where(n_b >= min_bin, n_b, 0))
+        M, N = np.array(M), np.array(N)
+        k = np.isfinite(M).sum(0) >= min_sessions
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")   # bins with no sessions stay NaN
+            mu, sd = np.nanmean(M, 0), np.nanstd(M, 0, ddof=1)
+        ax.plot(cen[k], mu[k], color=c, marker="o", ms=3, mfc="w", lw=1, label=title)
+        ax.fill_between(cen[k], (mu - sd)[k], (mu + sd)[k], color=c, alpha=0.2, lw=0)
+        report(f"    {title}: {n_str(N[:, k].sum(), 'frames', np.array([i for i, _, _ in xy])[np.isfinite(M[:, k]).any(1)])}")
+        xs.append(cen[k])
+        ys += [(mu - sd)[k], (mu + sd)[k]]
+    return np.concatenate(xs), np.concatenate(ys)
 
 
 def log_xticks(ax):
@@ -266,21 +315,15 @@ summary_pair(["r2_yaw", "r2_pitch"], "B variance explained", ["head yaw → hori
              "CV R² (eye on head velocity)", 0)
 
 
-# %% C: version velocity vs head velocity (median per head-velocity bin, frames pooled per group); gain per animal
+# %% C: version velocity vs head velocity (per-session median per head-velocity bin, mean ± SD over sessions); gain
+# per session
 fig, axes = plt.subplots(1, 2, figsize=(5, 2.4), sharey=True)
-centers = (vel_edges[:-1] + vel_edges[1:]) / 2
 meds = []
 for ax, a in zip(axes, AXES):
-    xs = []
-    for group, title, c in zip(groups, titles, GROUP_COLORS):
-        he = [SESS[id(R)]["he"][a] for R in group if SESS[id(R)]["he"]]
-        h, e = np.concatenate([x[0] for x in he]), np.concatenate([x[1] for x in he])
-        b = np.digitize(h, vel_edges) - 1
-        med = np.array([np.median(e[b == i]) if (b == i).sum() >= min_bin else np.nan for i in range(len(centers))])
-        ax.plot(centers, med, color=c, marker="o", ms=3, mfc="w", lw=1, label=title)
-        xs.append(centers[np.isfinite(med)])
-        meds.append(med)
-    xmax = np.abs(np.concatenate(xs)).max() + 2.5
+    XY = [[(R.id, *SESS[id(R)]["he"][a]) for R in group if SESS[id(R)]["he"]] for group in groups]
+    xs, ys = median_curves(ax, XY, vel_edges, f"C median {AXES[a][0]} version velocity per head-velocity bin")
+    meds.append(ys)
+    xmax = np.abs(xs).max() + 2.5
     ax.plot([-xmax, xmax], [xmax, -xmax], ls="--", color="0.7", lw=0.8, zorder=0)   # gain 1
     ax.axhline(0, color="0.8", lw=0.5)
     xt = MaxNLocator(5, steps=[1, 2, 2.5, 5, 10], symmetric=True).tick_values(-xmax, xmax)
@@ -289,7 +332,7 @@ for ax, a in zip(axes, AXES):
     ax.set_xlabel(f"head velocity, {AXES[a][0]} version axis (deg/s)")
     ax.set_title(AXES[a][0], fontsize=7)
 axes[0].set_ylabel("median version velocity (deg/s)")
-tick_ylim(axes[0], np.nanmin(meds), np.nanmax(meds))
+tick_ylim(axes[0], np.nanmin(np.concatenate(meds)), np.nanmax(np.concatenate(meds)))
 axes[-1].legend(fontsize=6, frameon=False)
 sns.despine(fig)
 fig.tight_layout()
@@ -297,7 +340,7 @@ save(fig, "C version vs head velocity")
 summary_pair(["gain_h", "gain_v"], "C compensatory gain", ["horizontal", "vertical"], "compensatory gain", 0)
 
 
-# %% D: slip per animal
+# %% D: slip per session
 summary_pair(["slip_h", "slip_v"], "D slip", ["horizontal", "vertical"], "slip SD (deg/s)", 0)
 
 

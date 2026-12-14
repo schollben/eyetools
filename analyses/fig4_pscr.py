@@ -386,12 +386,15 @@ def lmm_lr(d, col, fixed):
 
 
 def describe(col):
-    """One line per group: mean ± SD over sessions, with the events / sessions / animals behind it; returns the totals."""
+    """One line per group: mean ± SD over sessions (turns) or over animals (each the mean over its sessions; as in the
+    summary figure), with the events / sessions / animals behind it; returns the totals."""
     n_col, unit, why = NEV[col]
     s = S[S[col].notna()]
     for gi, (group, t) in enumerate(zip(groups, titles)):
         k = len(group) - (s.gi == gi).sum()
-        report(f"    {t}: {s[col][s.gi == gi].mean():.3g} ± {s[col][s.gi == gi].std():.2g}   "
+        v = s[s.gi == gi]
+        v = v[col] if col in families["turns"] else v.groupby("id")[col].mean()
+        report(f"    {t}: {v.mean():.3g} ± {v.std():.2g}   "
                f"({n_str(s[n_col][s.gi == gi].sum(), unit, s.id[s.gi == gi])}"
                + (f"; sessions dropped: {k} ({why})" if k else "") + ")")
     return n_str(s[n_col].sum(), unit, s.id)
@@ -409,7 +412,8 @@ for fam, cols in families.items():
     p_grp_h = multipletests([r[1] for r in res], method="holm")[1]
     p_tr_h = multipletests([r[3] for r in res], method="holm")[1]
     for (col, _, b, _), pg, pt in zip(res, p_grp_h, p_tr_h):
-        report(f"{LABELS[col]}   (mean ± SD over sessions)")
+        report(f"{LABELS[col]}   (mean ± SD over "
+               + ("sessions)" if col in families["turns"] else "animals, each the mean over its sessions)"))
         tot = describe(col)
         report(f"    LMM on per-session values (animal random intercept), from {tot}")
         report(f"    group effect LR p={pg:.3g}; linear trend β={b:+.3g}/group, p={pt:.3g} (Holm)")

@@ -463,6 +463,19 @@ def session_points(ax, col):
     ax.set_ylabel(LABELS[col])
 
 
+def animal_lines(ax, col):
+    """One black line per animal (mean over its sessions in each group), black = mean ± SD over animals."""
+    A = S.groupby(["id", "gi"])[col].mean().unstack()
+    for _, a in A.iterrows():
+        ax.plot(a.index - 0.15, a, color="k", alpha=0.5, lw=1)
+    for gi in range(len(titles)):
+        v = A[gi].dropna()
+        ax.errorbar(gi + 0.15, v.mean(), yerr=v.std(), fmt="o", ms=4, capsize=3, color="k")
+    ax.set_xticks(range(len(titles)), titles, rotation=30)
+    ax.set_xlim(-0.5, len(titles) - 0.5)
+    ax.set_ylabel(LABELS[col])
+
+
 def binned_fig(ax, name, edges, xlab, ylab, ref=None, x_min=-np.inf):
     """Per-session bin medians, mean ± SD over sessions per group (bins with >= 2 sessions, centre > x_min); dashed = ref
     columns (same bins)."""
@@ -805,14 +818,18 @@ fig.tight_layout()
 save(fig, "F slip vs head velocity")
 
 
-# %% per-session metrics across EO groups, in two rows of 5 (tests in the stats file are on per-session values; open
-# circles = sessions, black = mean ± SD over sessions; dashed on PSCR / saccade amplitude = head-still saccades)
+# %% per-session metrics across EO groups, in two rows of 5 (tests in the stats file are on per-session values; turns:
+# open circles = sessions, black = mean ± SD over sessions; PSCR, lobe and slip: lines = animals (mean over sessions),
+# black = mean ± SD over animals; dashed on PSCR / saccade amplitude = head-still saccades, mean over animals)
 summary_cols = [c for cols in families.values() for c in cols]
 fig, axes = plt.subplots(2, 5, figsize=(10, 5.2))
 for ax, col in zip(axes.flat, summary_cols):
-    session_points(ax, col)
+    if col in families["turns"]:
+        session_points(ax, col)
+    else:
+        animal_lines(ax, col)
     if col == "pscr_ratio":
-        d = S.groupby("gi")["ring_ratio"].mean()
+        d = S.groupby(["gi", "id"])["ring_ratio"].mean().groupby("gi").mean()
         ax.plot(d.index, d, ls="--", color="0.6", lw=1, zorder=0)
     tick_ylim(ax, 0 if S[col].min() >= 0 else None, 0 if S[col].max() <= 0 else None)
     ax.yaxis.label.set_fontsize(6)

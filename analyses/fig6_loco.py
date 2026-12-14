@@ -3,6 +3,7 @@
 # A standalone figure that both describes locomotor development and re-runs the key metrics within state and speed.
 # Earlier Results sections point here: "trends persist when conditioned on locomotion speed and state (Fig 6)".
 #
+# - **A1.** Example head trajectory of a mature kit (EO 9-20), 30 s, colored by speed.
 # - **A.** Distributions of locomotion speed, by group. Summary: fraction of time running, median speed.
 # - **B.** Maximum speed (what kits can do) vs median running speed (what they choose to do), per session
 #          (from locomotion_v2 section 3).
@@ -32,6 +33,7 @@ from scipy.ndimage import gaussian_filter
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 import matplotlib.pyplot as plt
+from matplotlib.collections import LineCollection
 from matplotlib.ticker import MaxNLocator
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, LOCO_COLORS, EO_BINS, FS, eo_groups,
@@ -54,6 +56,8 @@ Results = [R for R in Results if (R.id, R.eo) not in EXCLUDE + EXCLUDE_HEAD and 
 flip_eye = "LE"                       # head frame: eye + = head yaw +, gaze = yaw + eye
 speed_threshold, min_bout = 20, 30    # running_mask (mm/s, frames): running = >= 20 mm/s bout; stationary = tracked,
                                       # not running
+example = (420, 13, 235, 30)          # A1: (id, EO, start s, duration s) of the example trajectory
+example_vmax = 400                    # mm/s: top of the A1 speed color scale (EO 9-20 95th percentile 330)
 yaw_jump = 10                         # deg/frame: head-pose flip; frames within 5 of one are dropped
 speed_edges = np.array([0, 25, 50, 100, 150, 200, 300, 400, 600])   # mm/s, body speed bins (C, G)
 stat_max = 300                        # mm/s: matched-speed tests use bins below this (every group has coverage)
@@ -532,8 +536,34 @@ def log_yticks(ax, lo=omega_edges[0], hi=omega_edges[-1]):
     log_ticks(ax.yaxis, lo, hi)
 
 
-# %% A: speed distributions (session-normalized, averaged over sessions); per-session running fraction, median speed
+# %% A1: example head trajectory (mature), colored by speed
+# METHODS (A1): head position (R.position_x, R.position_y; mm, overhead tracking) over the example window, each segment
+# colored by speed (R.speed, linear, clipped at example_vmax). Window: the EO 9-20 session window closest to the group's
+# pooled running fraction (0.76) and median speed (92 mm/s). Bar = 200 mm; open circle = start.
 report("\n=== figure panels: what is drawn (A speed distributions: speed-tracked frames above) ===")
+R = next(R for R in groups[-1] if (R.id, R.eo) == example[:2])
+k = np.arange(int(example[2] * FS), int((example[2] + example[3]) * FS))
+px, py, s = (np.asarray(getattr(R, c), float)[k] for c in ("position_x", "position_y", "speed"))
+pts = np.c_[px, py][:, None]
+lc = LineCollection(np.concatenate([pts[:-1], pts[1:]], 1), cmap="viridis", norm=plt.Normalize(0, example_vmax), lw=1,
+                    capstyle="round")
+lc.set_array(s[:-1])
+fig, ax = plt.subplots(figsize=(2.6, 2.2))
+ax.add_collection(lc)
+ax.plot(px[0], py[0], "o", color="k", ms=3, mfc="w", zorder=3)
+ax.plot([px.min(), px.min() + 200], [py.min() - 20] * 2, color="k", lw=1.5)
+ax.set_aspect("equal")
+ax.autoscale_view()
+ax.axis("off")
+ax.set_title(f"F{R.id} EO{R.eo}, {example[3]} s (bar = 200 mm)", fontsize=7)
+fig.colorbar(lc, ax=ax, label="speed (mm/s)", shrink=0.8)
+save(fig, "A1 example trajectory")
+report(f"A1 example trajectory: F{R.id} EO{R.eo}, {example[2]}-{example[2] + example[3]} s "
+       f"({n_str(len(k), 'frames', [R.id])}): running {100 * running_mask(R, speed_threshold, min_bout)[k].mean():.0f}% "
+       f"of frames, median speed {np.median(s):.0f} mm/s, path {np.hypot(np.diff(px), np.diff(py)).sum() / 1000:.1f} m")
+
+
+# %% A: speed distributions (session-normalized, averaged over sessions); per-session running fraction, median speed
 fig, ax = plt.subplots(figsize=(2.8, 2.2))
 xc = (log_speed_edges[:-1] + log_speed_edges[1:]) / 2
 for group, title, c in zip(groups, titles, GROUP_COLORS):

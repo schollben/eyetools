@@ -126,7 +126,7 @@ def save(fig, name, exact=False):
         if not exact:
             save_fig(fig, f"fig4{name}{fig_tag}")
         elif SAVELOC is not None:   # keeps figsize (save_fig crops to bbox_inches="tight")
-            for ext in ("svg", "png"):
+            for ext in ("svg", "pdf", "png"):
                 fig.savefig(SAVELOC / f"fig4{name}{fig_tag}.{ext}", dpi=300)
 
 

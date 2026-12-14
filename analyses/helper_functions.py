@@ -758,12 +758,14 @@ def set_style():
     plt.rcParams['font.sans-serif'] = ['Arial']
     plt.rcParams['font.size'] = 8
     plt.rcParams['svg.fonttype'] = 'none'
+    plt.rcParams['pdf.fonttype'] = 42
 
 
 def save_fig(fig, name):
-    """Save fig as SVG in SAVELOC (no-op when SAVELOC is not set)."""
+    """Save fig as SVG, PDF and PNG in SAVELOC (no-op when SAVELOC is not set)."""
     if SAVELOC is not None:
         fig.savefig(SAVELOC / f"{name}.svg", format="svg", bbox_inches="tight")
+        fig.savefig(SAVELOC / f"{name}.pdf", format="pdf", bbox_inches="tight")
         fig.savefig(SAVELOC / f"{name}.png", format="png", dpi=300, bbox_inches="tight")
 
 

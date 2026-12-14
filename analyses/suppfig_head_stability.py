@@ -1,18 +1,21 @@
 ## Supp Fig. Head stability (supplemental)
 #
-# Candidate message: stabilization improves through the head more than the eye. All
-# eye-velocity analyses use intersaccadic samples only (saccades masked); yaw and pitch only.
+# One full-page figure (17 cm wide): compensatory eye movements against head rotation, by EO group. Eye-velocity
+# analyses use intersaccadic samples only (saccades masked). Version = mean of both eyes.
 #
-# - **A.** Distribution of total head angular speed |ω| = √(ωx²+ωy²+ωz²) from the gyro (log scale), by group. Compare windows OUTSIDE of saccades as well? (NEW ANAYLSIS)
-# - **B.** Share of eye-in-head variance explained by head rotation: cross-validated R² of eye version on head ω and pitch, intersaccadic, by axis and group (NEW ANAYLSIS)
-# - **C.** Compensatory gain (which includes the VOR) per axis: eye velocity vs −head velocity, using version (mean of both eyes), by group (from vor_v2.py)?
-#          Median curves, gain per session, and 2D histograms (contours) of version vs head velocity per group (from vor_v2.py).
-# - **D.** Residual gaze velocity (slip) during intersaccadic intervals by group (NEW ANAYLSIS)
-# - **E.** Compensatory gain by |head velocity| bin, per axis and group (as fig6 E, without the state split; 0-30 deg/s).
-# - **F.** Counter-pitch (static, not VOR): vertical version position vs head pitch, intersaccadic, by group (from vor_v2.py).
+# - **A-C.** Horizontal: A 2D histograms (contours) of version velocity vs head velocity projected on the version axis,
+#            youngest and oldest group; B median version velocity per head-velocity bin, all groups; C compensatory
+#            gain (-slope) per session.
+# - **D-F.** Vertical: as A-C.
+# - **G-I.** Counter-pitch (static, not VOR): G 2D histograms of vertical version position vs head pitch, youngest and
+#            oldest; H median per pitch bin, all groups; I slope per session.
+# - **J.** Head axes: x = nose (roll), y = left (pitch), z = up (yaw), right-handed; + pitch = nose down.
+# - **K.** Compensatory gain by |head velocity| bin, horizontal and vertical (0-30 deg/s).
+# - **L.** Slip (gaze velocity SD) per session, horizontal and vertical.
+# Older per-panel cells (head |ω| distributions, CV R², separate C-F figures) are commented out below.
 
 
-# %% Supp figure: head stability across EO groups (each panel saved as its own figure)
+# %% Supp figure: head stability across EO groups (one full-page figure)
 # Set your paths in local_config.py (copy local_config.py.example to get started).
 import sys
 sys.path.insert(0, "")  # ensure cwd is on path so local_config.py is found
@@ -335,11 +338,11 @@ def median_curves(ax, XY, edges, what):
     return np.concatenate(xs), np.concatenate(ys)
 
 
-def contour_row(axes, XY, bins):
+def contour_row(axes, XY, bins, ts=titles):
     """Per group: each session's 2D histogram of (x, y) as a fraction of its frames, averaged over sessions; filled
     contours of log10 fraction (log_levels, same in every group). XY[g] = [(animal id, x, y) per session]."""
     xc, yc = (bins[0][:-1] + bins[0][1:]) / 2, (bins[1][:-1] + bins[1][1:]) / 2
-    for ax, xy, title in zip(axes, XY, titles):
+    for ax, xy, title in zip(axes, XY, ts):
         H = np.mean([np.histogram2d(x, y, bins=bins)[0].T / len(x) for _, x, y in xy], 0)
         cf = ax.contourf(xc, yc, np.log10(np.where(H > 0, H, np.nan)), levels=log_levels, cmap="Greys")
         ax.set_title(title, fontsize=7)
@@ -352,139 +355,297 @@ def log_xticks(ax):
     ax.set_xticks([0, 1, 2, 3], ["1", "10", "100", "1000"])
 
 
-# %% A: head |ω| distributions (session-normalized, averaged over sessions), all vs intersaccadic frames
-fig, axes = plt.subplots(1, 2, figsize=(5, 2.2), sharey=True)
-xc = (omega_edges[:-1] + omega_edges[1:]) / 2
-for ax, k, t in zip(axes, ("all", "isi"), (f"{state}, all frames", f"{state}, intersaccadic")):
-    for group, title, c in zip(groups, titles, GROUP_COLORS):
-        ax.plot(xc, np.mean([SESS[id(R)]["hist"][k] for R in group], 0), color=c, lw=1, label=title)
-    log_xticks(ax)
-    ax.set_xlabel("head |ω| (deg/s)")
-    ax.set_title(t, fontsize=7)
-axes[0].set_ylabel("fraction of frames")
-tick_ylim(axes[0], 0)
-axes[-1].legend(fontsize=6, frameon=False)
-sns.despine(fig)
-fig.tight_layout()
-save(fig, "A head speed distribution")
-summary_pair(["om_all", "om_isi"], "A median head speed", ["all frames", "intersaccadic"], "median head |ω| (deg/s)", 0)
+def head_axes(ax):
+    """Head frame (skull_reference_geometry.json: x = nose, y = left eye, z = x × y = up; origin between the eyes),
+    seen from the right side and a little above (y points into the page). Curved arrows = + (right-hand) rotation:
+    + roll = right ear down, + pitch = nose down, + yaw = nose left. Dashed head = + 20 deg pitch."""
+    P = np.array([[1, -0.1], [0.4, 0.3], [0, 1]])   # 3D (x, y, z) -> 2D
+    prof = np.array([[14, -1], [10, 2], [5, 4], [-2, 6], [-10, 7], [-17, 5], [-21, 1], [-20, -4], [-12, -6],
+                     [-4, -6], [4, -4], [10, -3], [14, -1]])   # mm, side profile (x, z) at y = 0
+    for th, ls, fc in ((0, "-", "0.88"), (np.radians(20), "--", "none")):
+        x, z = prof[:, 0] * np.cos(th) + prof[:, 1] * np.sin(th), -prof[:, 0] * np.sin(th) + prof[:, 1] * np.cos(th)
+        ax.fill(*(np.c_[x, np.zeros(len(x)), z] @ P).T, fc=fc, ec="0.55", lw=0.6, ls=ls, zorder=0)
+    ax.plot(*(np.array([0, -6, 1]) @ P), "o", ms=2.5, color="0.3")   # right eye
+    E, L, r = np.eye(3), 32, 5
+    arrow = dict(arrowstyle="-|>", color="k", lw=0.8, mutation_scale=6)
+    labels = (("x (nose)", 6, 300, "+ roll:\nright ear down", (0, -1), dict(ha="center", va="top"), {}),
+              ("y (left)", 14, 480, "+ pitch:\nnose DOWN", (1, 0), dict(ha="left", va="center"),
+               dict(fontweight="bold", fontsize=7)),
+              ("z (up)", 6, 420, "+ yaw:\nnose left", (-1, 0), dict(ha="right", va="center"), {}))
+    for k, (name, name_off, t_end, lab, off, al, kw) in enumerate(labels):
+        ax.annotate("", xy=E[k] * L @ P, xytext=(0, 0), arrowprops=arrow, annotation_clip=False)
+        ax.text(*(E[k] * (L + name_off) @ P), name, ha="center", va="center", fontsize=6, color="0.3")
+        u, v = E[(k + 1) % 3], E[(k + 2) % 3]   # u -> v is + rotation about axis k
+        t = np.radians(np.linspace(t_end - 280, t_end, 60))   # arrowhead at t_end
+        c = E[k] * 0.8 * L
+        arc = (c + r * (np.cos(t)[:, None] * u + np.sin(t)[:, None] * v)) @ P
+        ax.plot(*arc[:-2].T, color="k", lw=0.8)
+        ax.annotate("", xy=arc[-1], xytext=arc[-3], arrowprops=arrow, annotation_clip=False)
+        ax.text(*(c @ P + (r + 4) * np.array(off)), lab, fontsize=kw.pop("fontsize", 6), **al, **kw)
+    ax.set_aspect("equal")
+    ax.axis("off")
 
 
-# %% B: variance of version velocity explained by head rotation
-summary_pair(["r2_yaw", "r2_pitch"], "B variance explained", ["head yaw → horizontal eye", "head pitch → vertical eye"],
-             "CV R² (eye on head velocity)", 0)
-
-
-# %% C: version velocity vs head velocity (per-session median per head-velocity bin, mean ± SD over sessions); gain
-# per session
-fig, axes = plt.subplots(1, 2, figsize=(5, 2.4), sharey=True)
-meds = []
-for ax, a in zip(axes, AXES):
-    XY = [[(R.id, *SESS[id(R)]["he"][a]) for R in group if SESS[id(R)]["he"]] for group in groups]
-    xs, ys = median_curves(ax, XY, vel_edges, f"C median {AXES[a][0]} version velocity per head-velocity bin")
-    meds.append(ys)
-    xmax = np.abs(xs).max() + 2.5
-    ax.plot([-xmax, xmax], [xmax, -xmax], ls="--", color="0.7", lw=0.8, zorder=0)   # gain 1
-    ax.axhline(0, color="0.8", lw=0.5)
-    xt = MaxNLocator(5, steps=[1, 2, 2.5, 5, 10], symmetric=True).tick_values(-xmax, xmax)
-    ax.set_xticks(xt)
-    ax.set_xlim(xt[0], xt[-1])
-    ax.set_xlabel(f"head velocity, {AXES[a][0]} version axis (deg/s)")
-    ax.set_title(AXES[a][0], fontsize=7)
-axes[0].set_ylabel("median version velocity (deg/s)")
-tick_ylim(axes[0], np.nanmin(np.concatenate(meds)), np.nanmax(np.concatenate(meds)))
-axes[-1].legend(fontsize=6, frameon=False)
-sns.despine(fig)
-fig.tight_layout()
-save(fig, "C version vs head velocity")
-summary_pair(["gain_h", "gain_v"], "C compensatory gain", ["horizontal", "vertical"], "compensatory gain", 0)
-
-# C contours (from vor_v2): 2D histogram of version vs head velocity on the B-D frames, per group (contour_row);
-# dashed = gain 1 (eye = -head)
-for a in AXES:
-    report(f"C contours, {AXES[a][0]} (B-D frames; session histograms averaged):")
-    XY = [[(R.id, *SESS[id(R)]["he"][a]) for R in group if SESS[id(R)]["he"]] for group in groups]
-    fig, axes = plt.subplots(1, len(groups), figsize=(2.2 * len(groups) + 0.8, 2.4), sharex=True, sharey=True,
-                             layout="constrained")
-    cf = contour_row(axes, XY, vel_hist)
-    for ax in axes:
-        ax.plot(vel_hist[1][[-1, 0]], vel_hist[1][[0, -1]], ls="--", color="0.6", lw=0.8)   # gain 1
-        ax.axhline(0, color="0.8", lw=0.5)
-        ax.axvline(0, color="0.8", lw=0.5)
-        ax.set_xlabel(f"head velocity, {AXES[a][0]} version axis (deg/s)", fontsize=6)
-    axes[0].set(xlim=(vel_hist[0][0], vel_hist[0][-1]), ylim=(vel_hist[1][0], vel_hist[1][-1]),
-                ylabel=f"{AXES[a][0]} version velocity (deg/s)")
-    fig.colorbar(cf, ax=axes, label="log10 fraction of frames", shrink=0.8)
-    sns.despine(fig)
-    save(fig, f"C version vs head velocity contours {AXES[a][0]}")
-
-
-# %% D: slip per session
-summary_pair(["slip_h", "slip_v"], "D slip", ["horizontal", "vertical"], "slip SD (deg/s)", 0)
-
-
-# %% E: compensatory gain by |head velocity| bin, per axis (per-session gain per bin, mean ± SD over sessions)
+# %% Supp figure, single page (17 cm wide)
+# Rows 1-2 (A-C horizontal, D-F vertical): version velocity vs head velocity on the version axis, B-D frames.
+# Row 3 (G-I): counter-pitch (static). Row 4: J head axes, K gain by |head velocity| bin, L slip per session.
+# METHODS: contours = contour_row for the youngest and oldest group (session histograms as a fraction of frames,
+# averaged over sessions); median curves = median_curves, all groups (per-session median per bin, mean ± SD over
+# sessions); gain = -OLS slope of version on head velocity; slip = SD of version + head velocity (gaze velocity);
+# gain by |head velocity| bin = per-session gain per bin, mean ± SD over sessions (bins with >= min_sessions drawn).
+report("\n=== single-page figure ===")
+YO = [0, len(groups) - 1]   # youngest and oldest group (contours)
+ts_yo = [titles[i] for i in YO]
 gain_cen = (np.array(gain_bins[:-1]) + np.array(gain_bins[1:])) / 2
-fig, axes = plt.subplots(1, 2, figsize=(5, 2.4), sharey=True)
-vals = []
-for ax, a in zip(axes, AXES):
-    report(f"E {AXES[a][0]} gain per |head velocity| bin (deg/s)   (figure: mean ± SD over sessions; bins with >= "
-           f"{min_sessions} sessions drawn)")
-    cols = [f"gb_{a}_{i}" for i in range(len(gain_cen))]
-    for gi, (title, c) in enumerate(zip(titles, GROUP_COLORS)):
-        d = S[S.gi == gi]
-        k = (d[cols].count() >= min_sessions).to_numpy()
-        mu, sd = d[cols].mean().to_numpy(), d[cols].std().to_numpy()
-        ax.plot(gain_cen[k], mu[k], color=c, marker="o", ms=3, mfc="w", lw=1, label=title)
-        ax.fill_between(gain_cen[k], (mu - sd)[k], (mu + sd)[k], color=c, alpha=0.2, lw=0)
-        report(f"    {title}: " + (", ".join(f"{gain_bins[i]}-{gain_bins[i + 1]}: {n_str(d[f'n_{col}'][d[col].notna()].sum(), 'frames', d.id[d[col].notna()])}"
-                                            for i, col in enumerate(cols) if k[i]) or "none drawn"))
-        vals += [(mu - sd)[k], (mu + sd)[k]]
-    ax.axhline(0, color="0.8", lw=0.5)
-    ax.set_xlim(0, gain_bins[-1])
-    ax.set_xlabel(f"|head velocity|, {AXES[a][0]} version axis (deg/s)")
-    ax.set_title(AXES[a][0], fontsize=7)
-axes[0].set_ylabel("compensatory gain")
-vals = np.concatenate(vals)
-tick_ylim(axes[0], min(0, np.nanmin(vals)), np.nanmax(vals))
-axes[-1].legend(fontsize=6, frameon=False)
-sns.despine(fig)
-fig.tight_layout()
-save(fig, "E gain by head speed")
+with plt.rc_context({"font.size": 7, "axes.titlesize": 7, "axes.labelsize": 7, "xtick.labelsize": 6,
+                     "ytick.labelsize": 6, "legend.fontsize": 6}):
+    # rows 1-3 and row 4 in separate subfigures, so the contour colorbars do not set row 4's column margins
+    fig = plt.figure(figsize=(17 / 2.54, 21 / 2.54), layout="constrained")
+    top, bottom = fig.subfigures(2, 1, height_ratios=[3, 1.1])
+    ax = top.subplot_mosaic([["hy", "ho", "hm", "hg"], ["vy", "vo", "vm", "vg"], ["py", "po", "pm", "pg"]])
+    ax.update(bottom.subplot_mosaic([["head", "kh", "kv", "sh", "sv"]], width_ratios=[1.3, 1, 1, 0.75, 0.75]))
+
+    # rows 1-2: version velocity vs head velocity; dashed = gain 1 (eye = -head)
+    for a, (nm, _) in AXES.items():
+        XY = [[(R.id, *SESS[id(R)]["he"][a]) for R in group if SESS[id(R)]["he"]] for group in groups]
+        report(f"{'A' if a == 'h' else 'D'} {nm} contours (B-D frames; session histograms averaged):")
+        pair = [ax[f"{a}y"], ax[f"{a}o"]]
+        cf = contour_row(pair, [XY[i] for i in YO], vel_hist, ts_yo)
+        for c in pair:
+            c.plot(vel_hist[1][[-1, 0]], vel_hist[1][[0, -1]], ls="--", color="0.6", lw=0.8)
+            c.axhline(0, color="0.8", lw=0.5)
+            c.axvline(0, color="0.8", lw=0.5)
+            c.set(xlim=(vel_hist[0][0], vel_hist[0][-1]), ylim=(vel_hist[1][0], vel_hist[1][-1]),
+                  xlabel=f"head velocity (deg/s)\non {nm} eye axis")
+        pair[0].set_ylabel(f"{nm} version velocity (deg/s)")
+        pair[1].tick_params(labelleft=False)
+        top.colorbar(cf, ax=pair, label="log10 fraction of frames", shrink=0.8, aspect=15)
+
+        m = ax[f"{a}m"]
+        xs, ys = median_curves(m, XY, vel_edges,
+                               f"{'B' if a == 'h' else 'E'} median {nm} version velocity per head-velocity bin")
+        xmax = np.abs(xs).max() + 2.5
+        m.plot([-xmax, xmax], [xmax, -xmax], ls="--", color="0.7", lw=0.8, zorder=0)
+        m.axhline(0, color="0.8", lw=0.5)
+        xt = MaxNLocator(5, steps=[1, 2, 2.5, 5, 10], symmetric=True).tick_values(-xmax, xmax)
+        m.set_xticks(xt)
+        m.set(xlim=(xt[0], xt[-1]), xlabel=f"head velocity (deg/s)\non {nm} eye axis",
+              ylabel="median version velocity (deg/s)", title=f"{nm}, all groups")
+        tick_ylim(m, np.nanmin(ys), np.nanmax(ys))
+
+        g = ax[f"{a}g"]
+        session_points(g, f"gain_{a}")
+        g.axhline(0, color="0.8", lw=0.5)
+        g.set(ylabel="compensatory gain (−slope)", title=nm)
+        tick_ylim(g, 0)
+    ax["hm"].legend(frameon=False)
+
+    # row 3: counter-pitch
+    XY = [[(R.id, *SESS[id(R)]["pe"]) for R in group if SESS[id(R)]["pe"] is not None] for group in groups]
+    report("G counter-pitch contours (intersaccadic frames; session histograms averaged):")
+    pair = [ax["py"], ax["po"]]
+    cf = contour_row(pair, [XY[i] for i in YO], pitch_hist, ts_yo)
+    for c in pair:
+        c.axhline(0, color="0.8", lw=0.5)
+        c.set(xlim=(pitch_hist[0][0], pitch_hist[0][-1]), ylim=(pitch_hist[1][0], pitch_hist[1][-1]),
+              xlabel="head pitch (deg)\n+ = nose down")
+    pair[0].set_ylabel("vertical version (deg), + = up")
+    pair[1].tick_params(labelleft=False)
+    top.colorbar(cf, ax=pair, label="log10 fraction of frames", shrink=0.8, aspect=15)
+    m = ax["pm"]
+    _, ys = median_curves(m, XY, pitch_edges, "H median vertical version position per head-pitch bin")
+    m.axhline(0, color="0.8", lw=0.5)
+    m.set(xlim=(pitch_edges[0], pitch_edges[-1]), xlabel="head pitch (deg)\n+ = nose down",
+          ylabel="median vertical version (deg)", title="counter-pitch, all groups")
+    tick_ylim(m, np.nanmin(ys), np.nanmax(ys))
+    session_points(ax["pg"], "cp_slope")
+    ax["pg"].axhline(0, color="0.8", lw=0.5)
+    ax["pg"].set(ylabel="slope (deg/deg)", title="counter-pitch")
+    tick_ylim(ax["pg"])
+
+    # row 4: head axes; gain by |head velocity| bin; slip
+    head_axes(ax["head"])
+    vals = []
+    for a, (nm, _) in AXES.items():
+        report(f"K {nm} gain per |head velocity| bin (deg/s)   (figure: mean ± SD over sessions; bins with >= "
+               f"{min_sessions} sessions drawn)")
+        cols = [f"gb_{a}_{i}" for i in range(len(gain_cen))]
+        for gi, (title, c) in enumerate(zip(titles, GROUP_COLORS)):
+            d = S[S.gi == gi]
+            k = (d[cols].count() >= min_sessions).to_numpy()
+            mu, sd = d[cols].mean().to_numpy(), d[cols].std().to_numpy()
+            ax[f"k{a}"].plot(gain_cen[k], mu[k], color=c, marker="o", ms=3, mfc="w", lw=1, label=title)
+            ax[f"k{a}"].fill_between(gain_cen[k], (mu - sd)[k], (mu + sd)[k], color=c, alpha=0.2, lw=0)
+            report(f"    {title}: " + (", ".join(f"{gain_bins[i]}-{gain_bins[i + 1]}: {n_str(d[f'n_{col}'][d[col].notna()].sum(), 'frames', d.id[d[col].notna()])}"
+                                                for i, col in enumerate(cols) if k[i]) or "none drawn"))
+            vals += [(mu - sd)[k], (mu + sd)[k]]
+        ax[f"k{a}"].axhline(0, color="0.8", lw=0.5)
+        ax[f"k{a}"].set(xlim=(0, gain_bins[-1]), xlabel=f"|head velocity| (deg/s)\non {nm} eye axis", title=nm)
+    vals = np.concatenate(vals)
+    for a in AXES:
+        tick_ylim(ax[f"k{a}"], min(0, np.nanmin(vals)), np.nanmax(vals))
+    ax["kh"].set_ylabel("compensatory gain")
+    ax["kv"].tick_params(labelleft=False)
+
+    for a, (nm, _) in AXES.items():
+        session_points(ax[f"s{a}"], f"slip_{a}")
+        ax[f"s{a}"].set(ylabel="", title=nm)
+    hi = max(ax["sh"].get_ylim()[1], ax["sv"].get_ylim()[1])
+    for a in AXES:
+        tick_ylim(ax[f"s{a}"], 0, hi)
+    ax["sh"].set_ylabel("slip SD (deg/s)")
+    ax["sv"].tick_params(labelleft=False)
+    for a in AXES:   # narrow panels: short group labels
+        ax[f"s{a}"].set_xticks(range(len(titles)), [t.replace("EO ", "") for t in titles], rotation=0)
+        ax[f"s{a}"].set_xlabel("EO (days)")
+
+    for key, letter in zip(["hy", "hm", "hg", "vy", "vm", "vg", "py", "pm", "pg", "head", "kh", "sh"], "ABCDEFGHIJKL"):
+        ax[key].annotate(letter, (0, 1), xycoords="axes fraction", xytext=(-24, 6), textcoords="offset points",
+                         fontsize=9, fontweight="bold", va="bottom")
+    for v in ax.values():
+        sns.despine(ax=v)
+    save(fig, " head stability")
+
+    # head axes alone, for reuse in other figures
+    fig, axh = plt.subplots(figsize=(4 / 2.54, 4 / 2.54))
+    head_axes(axh)
+    if SAVE_FIGS:
+        save_fig(fig, "head axes")
 
 
-# %% F: counter-pitch (static, from vor_v2): vertical version position vs head pitch, intersaccadic frames
-# Contours per group (contour_row), median per pitch bin (median_curves), per-session slope (cp_slope).
-XY = [[(R.id, *SESS[id(R)]["pe"]) for R in group if SESS[id(R)]["pe"] is not None] for group in groups]
-fig, axes = plt.subplots(1, len(groups) + 2, figsize=(2.2 * (len(groups) + 2), 2.4), layout="constrained")
-for ax in axes[1:len(groups)]:
-    ax.sharex(axes[0])
-    ax.sharey(axes[0])
-    ax.tick_params(labelleft=False)
-report("F contours (intersaccadic frames; session histograms averaged):")
-cf = contour_row(axes[:len(groups)], XY, pitch_hist)
-for ax in axes[:len(groups)]:
-    ax.axhline(0, color="0.8", lw=0.5)
-    ax.set_xlabel("head pitch (deg)")
-axes[0].set(xlim=(pitch_hist[0][0], pitch_hist[0][-1]), ylim=(pitch_hist[1][0], pitch_hist[1][-1]),
-            ylabel="vertical version position (deg)")
-fig.colorbar(cf, ax=axes[:len(groups)], label="log10 fraction of frames", shrink=0.8)
-ax = axes[-2]
-xs, ys = median_curves(ax, XY, pitch_edges, "F median vertical version position per head-pitch bin")
-ax.axhline(0, color="0.8", lw=0.5)
-ax.set_xlim(pitch_edges[0], pitch_edges[-1])
-ax.set_xlabel("head pitch (deg)")
-ax.set_ylabel("median vertical version (deg)")
-ax.set_title("median per pitch bin", fontsize=7)
-tick_ylim(ax, np.nanmin(ys), np.nanmax(ys))
-ax.legend(fontsize=6, frameon=False)
-session_points(axes[-1], "cp_slope")
-axes[-1].axhline(0, color="0.8", lw=0.5)
-axes[-1].set_ylabel("slope (deg/deg)")
-axes[-1].set_title("per session, mean ± SD", fontsize=7)
-tick_ylim(axes[-1])
-sns.despine(fig)
-save(fig, "F counter-pitch")
+# %% A: head |ω| distributions (session-normalized, averaged over sessions), all vs intersaccadic frames (old, replaced by the single-page figure)
+# fig, axes = plt.subplots(1, 2, figsize=(5, 2.2), sharey=True)
+# xc = (omega_edges[:-1] + omega_edges[1:]) / 2
+# for ax, k, t in zip(axes, ("all", "isi"), (f"{state}, all frames", f"{state}, intersaccadic")):
+#     for group, title, c in zip(groups, titles, GROUP_COLORS):
+#         ax.plot(xc, np.mean([SESS[id(R)]["hist"][k] for R in group], 0), color=c, lw=1, label=title)
+#     log_xticks(ax)
+#     ax.set_xlabel("head |ω| (deg/s)")
+#     ax.set_title(t, fontsize=7)
+# axes[0].set_ylabel("fraction of frames")
+# tick_ylim(axes[0], 0)
+# axes[-1].legend(fontsize=6, frameon=False)
+# sns.despine(fig)
+# fig.tight_layout()
+# save(fig, "A head speed distribution")
+# summary_pair(["om_all", "om_isi"], "A median head speed", ["all frames", "intersaccadic"], "median head |ω| (deg/s)", 0)
+
+
+# %% B: variance of version velocity explained by head rotation (old, replaced by the single-page figure)
+# summary_pair(["r2_yaw", "r2_pitch"], "B variance explained", ["head yaw → horizontal eye", "head pitch → vertical eye"],
+#              "CV R² (eye on head velocity)", 0)
+
+
+# %% C: version velocity vs head velocity (per-session median per head-velocity bin, mean ± SD over sessions); gain (old, replaced by the single-page figure)
+# # per session
+# fig, axes = plt.subplots(1, 2, figsize=(5, 2.4), sharey=True)
+# meds = []
+# for ax, a in zip(axes, AXES):
+#     XY = [[(R.id, *SESS[id(R)]["he"][a]) for R in group if SESS[id(R)]["he"]] for group in groups]
+#     xs, ys = median_curves(ax, XY, vel_edges, f"C median {AXES[a][0]} version velocity per head-velocity bin")
+#     meds.append(ys)
+#     xmax = np.abs(xs).max() + 2.5
+#     ax.plot([-xmax, xmax], [xmax, -xmax], ls="--", color="0.7", lw=0.8, zorder=0)   # gain 1
+#     ax.axhline(0, color="0.8", lw=0.5)
+#     xt = MaxNLocator(5, steps=[1, 2, 2.5, 5, 10], symmetric=True).tick_values(-xmax, xmax)
+#     ax.set_xticks(xt)
+#     ax.set_xlim(xt[0], xt[-1])
+#     ax.set_xlabel(f"head velocity, {AXES[a][0]} version axis (deg/s)")
+#     ax.set_title(AXES[a][0], fontsize=7)
+# axes[0].set_ylabel("median version velocity (deg/s)")
+# tick_ylim(axes[0], np.nanmin(np.concatenate(meds)), np.nanmax(np.concatenate(meds)))
+# axes[-1].legend(fontsize=6, frameon=False)
+# sns.despine(fig)
+# fig.tight_layout()
+# save(fig, "C version vs head velocity")
+# summary_pair(["gain_h", "gain_v"], "C compensatory gain", ["horizontal", "vertical"], "compensatory gain", 0)
+
+# # C contours (from vor_v2): 2D histogram of version vs head velocity on the B-D frames, per group (contour_row);
+# # dashed = gain 1 (eye = -head)
+# for a in AXES:
+#     report(f"C contours, {AXES[a][0]} (B-D frames; session histograms averaged):")
+#     XY = [[(R.id, *SESS[id(R)]["he"][a]) for R in group if SESS[id(R)]["he"]] for group in groups]
+#     fig, axes = plt.subplots(1, len(groups), figsize=(2.2 * len(groups) + 0.8, 2.4), sharex=True, sharey=True,
+#                              layout="constrained")
+#     cf = contour_row(axes, XY, vel_hist)
+#     for ax in axes:
+#         ax.plot(vel_hist[1][[-1, 0]], vel_hist[1][[0, -1]], ls="--", color="0.6", lw=0.8)   # gain 1
+#         ax.axhline(0, color="0.8", lw=0.5)
+#         ax.axvline(0, color="0.8", lw=0.5)
+#         ax.set_xlabel(f"head velocity, {AXES[a][0]} version axis (deg/s)", fontsize=6)
+#     axes[0].set(xlim=(vel_hist[0][0], vel_hist[0][-1]), ylim=(vel_hist[1][0], vel_hist[1][-1]),
+#                 ylabel=f"{AXES[a][0]} version velocity (deg/s)")
+#     fig.colorbar(cf, ax=axes, label="log10 fraction of frames", shrink=0.8)
+#     sns.despine(fig)
+#     save(fig, f"C version vs head velocity contours {AXES[a][0]}")
+
+
+# %% D: slip per session (old, replaced by the single-page figure)
+# summary_pair(["slip_h", "slip_v"], "D slip", ["horizontal", "vertical"], "slip SD (deg/s)", 0)
+
+
+# %% E: compensatory gain by |head velocity| bin, per axis (per-session gain per bin, mean ± SD over sessions) (old, replaced by the single-page figure)
+# gain_cen = (np.array(gain_bins[:-1]) + np.array(gain_bins[1:])) / 2
+# fig, axes = plt.subplots(1, 2, figsize=(5, 2.4), sharey=True)
+# vals = []
+# for ax, a in zip(axes, AXES):
+#     report(f"E {AXES[a][0]} gain per |head velocity| bin (deg/s)   (figure: mean ± SD over sessions; bins with >= "
+#            f"{min_sessions} sessions drawn)")
+#     cols = [f"gb_{a}_{i}" for i in range(len(gain_cen))]
+#     for gi, (title, c) in enumerate(zip(titles, GROUP_COLORS)):
+#         d = S[S.gi == gi]
+#         k = (d[cols].count() >= min_sessions).to_numpy()
+#         mu, sd = d[cols].mean().to_numpy(), d[cols].std().to_numpy()
+#         ax.plot(gain_cen[k], mu[k], color=c, marker="o", ms=3, mfc="w", lw=1, label=title)
+#         ax.fill_between(gain_cen[k], (mu - sd)[k], (mu + sd)[k], color=c, alpha=0.2, lw=0)
+#         report(f"    {title}: " + (", ".join(f"{gain_bins[i]}-{gain_bins[i + 1]}: {n_str(d[f'n_{col}'][d[col].notna()].sum(), 'frames', d.id[d[col].notna()])}"
+#                                             for i, col in enumerate(cols) if k[i]) or "none drawn"))
+#         vals += [(mu - sd)[k], (mu + sd)[k]]
+#     ax.axhline(0, color="0.8", lw=0.5)
+#     ax.set_xlim(0, gain_bins[-1])
+#     ax.set_xlabel(f"|head velocity|, {AXES[a][0]} version axis (deg/s)")
+#     ax.set_title(AXES[a][0], fontsize=7)
+# axes[0].set_ylabel("compensatory gain")
+# vals = np.concatenate(vals)
+# tick_ylim(axes[0], min(0, np.nanmin(vals)), np.nanmax(vals))
+# axes[-1].legend(fontsize=6, frameon=False)
+# sns.despine(fig)
+# fig.tight_layout()
+# save(fig, "E gain by head speed")
+
+
+# %% F: counter-pitch (static, from vor_v2): vertical version position vs head pitch, intersaccadic frames (old, replaced by the single-page figure)
+# # Contours per group (contour_row), median per pitch bin (median_curves), per-session slope (cp_slope).
+# XY = [[(R.id, *SESS[id(R)]["pe"]) for R in group if SESS[id(R)]["pe"] is not None] for group in groups]
+# fig, axes = plt.subplots(1, len(groups) + 2, figsize=(2.2 * (len(groups) + 2), 2.4), layout="constrained")
+# for ax in axes[1:len(groups)]:
+#     ax.sharex(axes[0])
+#     ax.sharey(axes[0])
+#     ax.tick_params(labelleft=False)
+# report("F contours (intersaccadic frames; session histograms averaged):")
+# cf = contour_row(axes[:len(groups)], XY, pitch_hist)
+# for ax in axes[:len(groups)]:
+#     ax.axhline(0, color="0.8", lw=0.5)
+#     ax.set_xlabel("head pitch (deg)")
+# axes[0].set(xlim=(pitch_hist[0][0], pitch_hist[0][-1]), ylim=(pitch_hist[1][0], pitch_hist[1][-1]),
+#             ylabel="vertical version position (deg)")
+# fig.colorbar(cf, ax=axes[:len(groups)], label="log10 fraction of frames", shrink=0.8)
+# ax = axes[-2]
+# xs, ys = median_curves(ax, XY, pitch_edges, "F median vertical version position per head-pitch bin")
+# ax.axhline(0, color="0.8", lw=0.5)
+# ax.set_xlim(pitch_edges[0], pitch_edges[-1])
+# ax.set_xlabel("head pitch (deg)")
+# ax.set_ylabel("median vertical version (deg)")
+# ax.set_title("median per pitch bin", fontsize=7)
+# tick_ylim(ax, np.nanmin(ys), np.nanmax(ys))
+# ax.legend(fontsize=6, frameon=False)
+# session_points(axes[-1], "cp_slope")
+# axes[-1].axhline(0, color="0.8", lw=0.5)
+# axes[-1].set_ylabel("slope (deg/deg)")
+# axes[-1].set_title("per session, mean ± SD", fontsize=7)
+# tick_ylim(axes[-1])
+# sns.despine(fig)
+# save(fig, "F counter-pitch")
 
 
 # %% stats file

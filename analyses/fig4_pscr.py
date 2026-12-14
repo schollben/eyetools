@@ -33,7 +33,7 @@ from scipy.ndimage import gaussian_filter1d
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator
+from matplotlib.ticker import MaxNLocator, LogLocator, NullFormatter, FormatStrFormatter
 import seaborn as sns
 from analyses.helper_functions import (NORMAL_IDS, FERRET_COLORS, EO_BINS, FS, EYE_COLOR, HEAD_COLOR, LE_COLOR,
                                        RE_COLOR, eo_groups, unwrap_deg, eye_signal, running_mask, head_eye_windows,
@@ -476,8 +476,9 @@ def summary_fig(col, name, lo=None, hi=None, chance=None):
     save(fig, name)
 
 
-def binned_fig(ax, name, edges, xlab, ylab, ref=None):
-    """Per-session bin medians, mean ± SD over sessions per group (bins with >= 2 sessions); dashed = ref columns (same bins)."""
+def binned_fig(ax, name, edges, xlab, ylab, ref=None, x_min=-np.inf):
+    """Per-session bin medians, mean ± SD over sessions per group (bins with >= 2 sessions, centre > x_min); dashed = ref
+    columns (same bins)."""
     x = (np.array(edges[:-1]) + np.array(edges[1:])) / 2
     for col, what in ((name, f"{ylab} vs {xlab}"), (ref, "dashed: head-still saccades")):
         if col is None:
@@ -491,7 +492,7 @@ def binned_fig(ax, name, edges, xlab, ylab, ref=None):
             report(f"    {title}: " + ", ".join(parts))
     for gi, (title, c) in enumerate(zip(titles, GROUP_COLORS)):
         d = S[S.gi == gi][[f"{name}_{k}" for k in range(len(x))]]
-        ok = (d.count() >= 2).to_numpy()   # bins with < 2 sessions have no SD: dropped
+        ok = (d.count() >= 2).to_numpy() & (x > x_min)   # bins with < 2 sessions have no SD: dropped
         ax.errorbar((x + 1.5 * (gi - (len(groups) - 1) / 2))[ok], d.mean()[ok], yerr=d.std()[ok], fmt="o-", ms=3, lw=1,
                     capsize=2, color=c, label=title)
         if ref:
@@ -803,11 +804,20 @@ save(fig, "E PSCR vs saccade amplitude")
 summary_fig("pscr_ratio", "E PSCR ratio", lo=0, chance="ring_ratio")
 
 
-# %% F: gaze slip during PSCR vs head yaw velocity (dotted = no stabilization, slip = head velocity)
+# %% F: gaze slip during PSCR vs head yaw velocity, log-log (dotted = no stabilization, slip = head velocity)
+# The 0-50 deg/s bin is not drawn (slip ~0 there, some session medians <= 0: not on a log axis); it stays in the stats.
 fig, ax = plt.subplots(figsize=(2.8, 2.2))
-binned_fig(ax, "hslip", head_v_bins, "head yaw velocity (deg/s)", "gaze slip during PSCR (deg/s)")
-ax.plot(head_v_bins, head_v_bins, ls=":", color="0.6", lw=1, zorder=0)
-tick_ylim(ax, 0)
+binned_fig(ax, "hslip", head_v_bins, "head yaw velocity (deg/s)", "gaze slip during PSCR (deg/s)", x_min=head_v_bins[1])
+ax.plot([50, 300], [50, 300], ls=":", color="0.6", lw=1, zorder=0)
+ax.set_xscale("log")
+ax.set_yscale("log")
+for a in (ax.xaxis, ax.yaxis):   # range < 1.5 decades: label 1, 2, 5 x decade; unlabeled minors at 2-9 x decade
+    a.set_major_locator(LogLocator(10, subs=(1, 2, 5)))
+    a.set_major_formatter(FormatStrFormatter("%g"))
+    a.set_minor_locator(LogLocator(10, subs=np.arange(2, 10)))
+    a.set_minor_formatter(NullFormatter())
+ax.set_xlim(50, 300)
+ax.set_ylim(10, 500)
 ax.legend(fontsize=6, frameon=False)
 sns.despine(fig)
 fig.tight_layout()

@@ -463,19 +463,6 @@ def session_points(ax, col):
     ax.set_ylabel(LABELS[col])
 
 
-def summary_fig(col, name, lo=None, hi=None, chance=None):
-    """Per-session values by group; gray dashes = group mean (over sessions) of a chance / reference column."""
-    fig, ax = plt.subplots(figsize=(2.4, 2.4))
-    session_points(ax, col)
-    if chance:
-        d = S.groupby("gi")[chance].mean()
-        ax.plot(d.index, d, ls="--", color="0.6", lw=1, zorder=0)
-    tick_ylim(ax, lo, hi)
-    sns.despine(fig)
-    fig.tight_layout()
-    save(fig, name)
-
-
 def binned_fig(ax, name, edges, xlab, ylab, ref=None, x_min=-np.inf):
     """Per-session bin medians, mean ± SD over sessions per group (bins with >= 2 sessions, centre > x_min); dashed = ref
     columns (same bins)."""
@@ -633,8 +620,6 @@ ax.quiver(x1 - key_mm_s / arrow_scale, y0 + 0.2 * half, key_mm_s, 0, **arrow_kw)
 ax.text(x1 - key_mm_s / arrow_scale / 2, y0 + 0.23 * half, f"{key_mm_s} mm/s", fontsize=5, ha="center", va="bottom",
         color=HEAD_COLOR)
 save(fig, "A example turns", exact=True)
-summary_fig("turn_rate", "A turn rate", lo=0)
-summary_fig("pct_eye_in_turn", "A eye saccades in turns", lo=0)
 report("\n=== Fig 4A caption (draft) ===")
 report(f"Turn detection. Turns are arcs in the overhead path of the head: same-direction curvature while moving "
        f"> 50 mm/s, lasting >= 0.5 s and changing heading >= 30 deg (find_arcs, path smoothed at 80 ms and 240 ms to "
@@ -788,9 +773,6 @@ for name, yc, ylab in (("counter-rotation", "eye_cr_vel", "peak negative eye vel
     fig.tight_layout()
     save(fig, f"D {name} vs head velocity")
 
-for col in ("cr_peak_vel", "pscr_gain", "cr_vel_rho", "sacc_vel_rho"):
-    summary_fig(col, f"D {col}")
-
 
 # %% E: PSCR amplitude vs forward saccade amplitude, per group (dashed = head-still saccades, same bins)
 report("\n=== E, F binned panels ===")
@@ -801,7 +783,6 @@ ax.legend(fontsize=6, frameon=False)
 sns.despine(fig)
 fig.tight_layout()
 save(fig, "E PSCR vs saccade amplitude")
-summary_fig("pscr_ratio", "E PSCR ratio", lo=0, chance="ring_ratio")
 
 
 # %% F: gaze slip during PSCR vs head yaw velocity, log-log (dotted = no stabilization, slip = head velocity)
@@ -822,8 +803,6 @@ ax.legend(fontsize=6, frameon=False)
 sns.despine(fig)
 fig.tight_layout()
 save(fig, "F slip vs head velocity")
-summary_fig("slip", "F slip", lo=0)
-summary_fig("slip_frac", "F slip fraction", lo=0, hi=1)
 
 
 # %% per-session metrics across EO groups, all in one row (tests in the stats file are on per-session values; open

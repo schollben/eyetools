@@ -805,11 +805,11 @@ fig.tight_layout()
 save(fig, "F slip vs head velocity")
 
 
-# %% per-session metrics across EO groups, all in one row (tests in the stats file are on per-session values; open
+# %% per-session metrics across EO groups, in two rows of 5 (tests in the stats file are on per-session values; open
 # circles = sessions, black = mean ± SD over sessions; dashed on PSCR / saccade amplitude = head-still saccades)
 summary_cols = [c for cols in families.values() for c in cols]
-fig, axes = plt.subplots(1, len(summary_cols), figsize=(2 * len(summary_cols), 2.6))
-for ax, col in zip(axes, summary_cols):
+fig, axes = plt.subplots(2, 5, figsize=(10, 5.2))
+for ax, col in zip(axes.flat, summary_cols):
     session_points(ax, col)
     if col == "pscr_ratio":
         d = S.groupby("gi")["ring_ratio"].mean()

@@ -324,12 +324,17 @@ for gi, (group, title) in enumerate(zip(groups, titles)):
         post0 = t_ms >= 0
         T = s["T"]
         clean = np.all([np.isfinite(T[k]).all(1) for k in T], 0)
-        s["h_mean"] = []
+        s["h_mean"], s["lag_ev"] = [], []
         for b, (lo, hi) in enumerate(head_bins):
             sel = ((g.cls == "eye + head") & (g.head_amp >= lo) & (g.head_amp < hi)).to_numpy() & clean
             hm = {k: T[k][sel].mean(0) for k in T} if sel.sum() >= min_n else None
             s["h_mean"].append(hm)
             row[f"n_eh_{b}"] = sel.sum()
+            # per shift (S): peak frames from gaze onset; a peak on the window edge (onset or last frame) is no peak
+            te, th = (np.argmax(T[k][sel][:, post0], 1) for k in ("eye_v", "head_v"))
+            inner = (te > 0) & (th > 0) & (te < post0.sum() - 1) & (th < post0.sum() - 1)
+            s["lag_ev"].append((th - te)[inner] * 1000 / FS if hm else np.zeros(0))
+            row[f"n_lagev_{b}"] = inner.sum() if hm else 0
             if hm:
                 row[f"eye_peak_{b}"] = hm["eye"][post0].max()
                 row[f"lag_{b}"] = t_ms[post0][np.argmax(hm["head_v"][post0])] - t_ms[post0][np.argmax(hm["eye_v"][post0])]
@@ -660,6 +665,30 @@ save(fig, "G head share by gaze amplitude")
 for b, l in enumerate(hb_lab):
     summary_fig(f"eye_peak_{b}", f"H eye peak, {l.replace('>', 'over ')}")
     summary_fig(f"lag_{b}", f"H head-eye lag, {l.replace('>', 'over ')}")
+
+
+# %% S: head - eye velocity-peak lag per gaze shift (eye + head shifts of the A + H traces), one figure per head bin;
+# pooled shifts, probability per 2-frame bin. Shifts with either peak on the window edge (gaze onset or the last frame)
+# dropped.
+lag_bins = (np.arange(-post + 1, post + 2, 2) - 0.5) * 1000 / FS
+report("\n=== S: head - eye velocity-peak lag per gaze shift (pooled; shifts with a peak on the window edge dropped) ===")
+for b, l in enumerate(hb_lab):
+    fig, ax = plt.subplots(figsize=(3, 2.2))
+    for gi, (group, title, c) in enumerate(zip(groups, titles, GROUP_COLORS)):
+        x = np.concatenate([SESS[id(R)]["lag_ev"][b] for R in group])
+        d = S[(S.gi == gi) & S[f"lag_{b}"].notna()]
+        report(f"{l}, {title}: median {np.median(x):.3g} ms (IQR {np.percentile(x, 25):.3g} to {np.percentile(x, 75):.3g}), "
+               f"{n_str(len(x), 'gaze shifts', d.id)}; {(d[f'n_eh_{b}'] - d[f'n_lagev_{b}']).sum():.0f} with a peak on "
+               f"the window edge dropped")
+        sns.histplot(ax=ax, x=x, bins=lag_bins, element="step", fill=False, stat="probability", color=c, label=title)
+    ax.axvline(0, color="0.8", lw=0.5, zorder=0)
+    ax.set_xlabel("head - eye velocity-peak lag (ms)")
+    ax.set_title(l, fontsize=7)
+    tick_ylim(ax, 0)
+    ax.legend(fontsize=6, frameon=False)
+    sns.despine(fig)
+    fig.tight_layout()
+    save(fig, f"S head-eye lag distribution, {l.replace('>', 'over ')}")
 
 
 # %% stats file
